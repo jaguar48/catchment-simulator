@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Catchment</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT,WONK@9..144,300..700,0..100,0..1&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+<div id="scene"></div>
+<div id="vignette"></div>
+
+<!-- ═══ top status bar ═══════════════════════════════════════════════════ -->
+<header id="topbar">
+  <div class="tb-group speeds">
+    <button class="spd on" data-spd="1">1×</button>
+    <button class="spd" data-spd="3">3×</button>
+    <button class="spd" data-spd="10">10×</button>
+  </div>
+  <div class="tb-rule"></div>
+  <div class="tb-site">
+    <span class="tb-k">Site</span>
+    <span class="tb-v" id="siteName">—</span>
+    <span class="tb-sub mono" id="siteCoords">—</span>
+  </div>
+  <div class="tb-rule"></div>
+  <div class="tb-stat"><span class="tb-k">Year</span><span class="tb-v mono" id="year">00</span></div>
+  <div class="tb-stat"><span class="tb-k">Month</span><span class="tb-v" id="season">—</span></div>
+  <div class="tb-stat"><span class="tb-k">Rain</span><span class="tb-v mono" id="rain">0<i>mm</i></span></div>
+  <div class="tb-stat"><span class="tb-k">Runoff</span><span class="tb-v mono" id="runoff">0<i>mm/h</i></span></div>
+  <div class="tb-stat"><span class="tb-k">Stored</span><span class="tb-v mono" id="ponded">0<i>m³</i></span></div>
+  <div class="tb-rule"></div>
+  <div class="tb-stat funds"><span class="tb-k">Budget</span><span class="tb-v mono" id="funds">0</span></div>
+  <div class="tb-stat res-water"><span class="tb-k">Water</span><span class="tb-v mono" id="res-water">0</span></div>
+  <div class="tb-stat res-seed"><span class="tb-k">Seed</span><span class="tb-v mono" id="res-seed">0</span></div>
+  <div class="tb-stat res-labour"><span class="tb-k">Labour</span><span class="tb-v mono" id="res-labour">0</span></div>
+</header>
+
+<!-- ═══ left rail: site vitals ═══════════════════════════════════════════ -->
+<aside id="rail">
+  <div class="rail-head">Vitals</div>
+  <div class="meter" data-key="cover">
+    <div class="m-top"><span class="m-name">Cover</span><span class="m-val mono" id="v-cover">0%</span></div>
+    <div class="m-track"><div class="m-fill" id="f-cover"></div></div>
+  </div>
+  <div class="meter" data-key="moist">
+    <div class="m-top"><span class="m-name">Soil water</span><span class="m-val mono" id="v-moist">0%</span></div>
+    <div class="m-track"><div class="m-fill" id="f-moist"></div></div>
+  </div>
+  <div class="meter" data-key="soil">
+    <div class="m-top"><span class="m-name">Soil depth</span><span class="m-val mono" id="v-soil">0</span></div>
+    <div class="m-track"><div class="m-fill" id="f-soil"></div></div>
+  </div>
+  <div class="meter" data-key="bio">
+    <div class="m-top"><span class="m-name">Biodiversity</span><span class="m-val mono" id="v-bio">0</span></div>
+    <div class="m-track"><div class="m-fill" id="f-bio"></div></div>
+  </div>
+  <div class="rail-head">Counterfactual</div>
+  <div id="cfbox">
+    <div><span>Treated</span><span class="mono" id="cfTreated">—</span></div>
+    <div><span>Untreated</span><span class="mono" id="cfUntreated">—</span></div>
+    <div class="cf-delta"><span>You caused</span><span class="mono" id="cfDelta">—</span></div>
+    <div><span>Soil loss</span><span class="mono" id="cfLoss">—</span></div>
+  </div>
+</aside>
+
+<!-- ═══ right panel: tabs ════════════════════════════════════════════════ -->
+<section id="panel">
+  <nav id="tabs">
+    <button class="tab on" data-tab="site">Site</button>
+    <button class="tab" data-tab="treat">Treat</button>
+    <button class="tab" data-tab="data">Data</button>
+  </nav>
+
+  <div class="tabpane on" data-pane="site">
+    <div class="state">
+      <span class="micro">Ecosystem state</span>
+      <div id="stateName">—</div>
+      <p id="stateNote"></p>
+    </div>
+    <div class="rows" id="metrics">
+      <div><span>Surface crust</span><span class="mono" id="crustv">0%</span></div>
+      <div><span>Pastoralist consent</span><span class="mono" id="consent">100%</span></div>
+      <div><span>Livestock</span><span class="mono" id="stock">0</span></div>
+      <div><span>Wildlife</span><span class="mono" id="wild">none</span></div>
+      <div><span>Rainfall regime</span><span class="mono" id="droughtv">normal</span></div>
+      <div><span>Cured fuel</span><span class="mono" id="fuelv">0%</span></div>
+      <div><span>Fire</span><span class="mono" id="fireState">none</span></div>
+    </div>
+    <span class="micro">Objectives</span>
+    <div id="objectives"></div>
+  </div>
+
+  <div class="tabpane" data-pane="treat">
+    <div id="planbox">
+      <span class="micro">Recommended sequence</span>
+      <div id="planRule"></div>
+      <div id="planSteps"></div>
+    </div>
+    <span class="micro">Treatments</span>
+    <div id="toolList"></div>
+    <div id="speciesWrap" class="hidden">
+      <span class="micro">Planting stock</span>
+      <select id="speciesPick"></select>
+    </div>
+  </div>
+
+  <div class="tabpane" data-pane="data">
+    <span class="micro">Evidence</span>
+    <div class="rows">
+      <div><span>Quadrats, last 3 yr</span><span class="mono" id="sampleN">0</span></div>
+      <div><span>Estimated cover</span><span class="mono" id="sampleEst">—</span></div>
+      <div><span>Credibility</span><span class="mono" id="credibility">60%</span></div>
+    </div>
+    <span class="micro">Community composition</span>
+    <div id="composition"></div>
+  </div>
+</section>
+
+
+<!-- ═══ bottom: context bar and log ══════════════════════════════════════ -->
+<div id="actionbar" class="hidden">
+  <div class="ab-info">
+    <span class="ab-tool" id="abTool">—</span>
+    <span class="ab-meta mono" id="abMeta">—</span>
+    <span class="ab-note" id="abNote"></span>
+    <span class="ab-outcome" id="abOutcome"></span>
+  </div>
+  <div class="ab-buttons">
+    <button id="cancel" class="ghost">Cancel</button>
+    <button id="apply">Apply</button>
+  </div>
+</div>
+
+<div id="hint">Click the ground to trace a perimeter</div>
+<div id="overlaybox" class="hidden">
+  <span class="k">Overlay</span>
+  <div id="overlayName">Surface</div>
+  <div id="overlayNote"></div>
+  <div class="ramp"></div>
+  <div class="rampends"><span>low</span><span>high</span></div>
+</div>
+
+<div id="analysis" class="hidden">
+  <div class="head">
+    <span class="k">Indicators, per year</span>
+    <div class="legend">
+      <span><i style="background:#8FBF5F"></i>cover</span>
+      <span><i style="background:#4FA8C4"></i>canopy</span>
+      <span><i style="background:#D9A441"></i>crust</span>
+      <span><i style="background:#C6553C" class="dash"></i>untreated</span>
+    </div>
+  </div>
+  <canvas id="chart"></canvas>
+  <button id="exportCsv">Export data as CSV</button>
+</div>
+
+<div id="tutorial" class="hidden"></div>
+<!-- Bottom-left stack. The advisor and the rainfall record were both
+     anchored to this corner independently and overlapped each other; a flex
+     column keeps them apart and lets the record rise when the advisor is
+     dismissed. -->
+<div id="bottomleft">
+<div id="advisor" class="hidden">
+  <div class="adv-face" id="advInitials">--</div>
+  <div class="adv-text">
+    <div class="adv-who"><span id="advName">—</span><span class="adv-role" id="advRole">—</span></div>
+    <div class="adv-say" id="advSay">—</div>
+  </div>
+  <button class="adv-close" id="advToggle" title="Hide advisor">×</button>
+</div>
+<div id="record" hidden>
+  <div class="rec-head">
+    <span class="rec-title">Rainfall record</span>
+    <span class="rec-now mono">—</span>
+  </div>
+  <div class="rec-bars" id="recBars"></div>
+  <div class="rec-foot mono">Years elapsed. Height is the year's rain against this site's normal.</div>
+</div>
+</div>
+<div id="log"></div>
+<div id="toasts"></div>
+
+<!-- ═══ overlays ═════════════════════════════════════════════════════════ -->
+<div id="intro">
+  <span class="eyebrow">Restoration Simulation</span>
+  <h1 id="title">Catchment</h1>
+  <h2 id="subtitle"></h2>
+  <p id="blurb"></p>
+  <button id="begin" style="display:none">Enter the site</button>
+  <div id="loading"><span class="bar"><i></i></span><span class="lt">Generating terrain…</span></div>
+</div>
+
+<div id="pause" class="hidden">
+  <div class="card">
+    <span class="eyebrow">Paused</span>
+    <h2>Site suspended</h2>
+    <div class="acts">
+      <button id="resume">Resume</button>
+      <button id="restart" class="ghost">Restart</button>
+      <button id="saveGame" class="ghost">Save</button>
+      <button id="loadGame" class="ghost">Load</button>
+      <button id="toMenu" class="ghost">Site select</button>
+    </div>
+  </div>
+</div>
+
+<div id="results" class="hidden"></div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

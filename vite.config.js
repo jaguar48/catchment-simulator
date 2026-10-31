@@ -1,0 +1,9 @@
+import { defineConfig } from 'vite';
+import { siteEndpoint } from './tools/siteEndpoint.js';
+
+export default defineConfig({
+  base: './',
+  plugins: [siteEndpoint()],
+  build: { target: 'es2022', outDir: 'dist', assetsInlineLimit: 0 },
+  server: { port: 5173, open: true },
+});
