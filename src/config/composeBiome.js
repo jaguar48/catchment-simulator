@@ -12,6 +12,7 @@
 //  path does not change.
 // ════════════════════════════════════════════════════════════════════════════
 
+import { genericPressure } from './pressures.js';
 import { BIOMES } from './biomes.js';
 import { buildPool } from './traitEstimator.js';
 import { scaledObjectives, gateTreatments } from './siteScaling.js';
@@ -59,5 +60,6 @@ export function composeBiome(descriptor, authoredSpecies = {}) {
     // When present this overrides SPECIES_SETS[biome.speciesSet] at boot.
     localSpecies: speciesPool,
     _composedFrom: key,                        // for logs / debugging
+    pressure: genericPressure(key),
   };
 }

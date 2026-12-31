@@ -45,7 +45,7 @@ export const LESSONS = {
       id: 'fence',
       title: 'Protect it, or lose it',
       body: 'There are herds on this land. Seedlings are grazed off in their first ' +
-            'season unless you fence them. Apply an <b>Exclosure</b> over what you sowed — ' +
+            'season unless you fence them. Apply an <b>Exclosure</b> over what you sowed, ' +
             'and watch the consent figure, because that forage belonged to someone.',
       done: ctx => ctx.applied.has('fence'),
     },
@@ -60,9 +60,10 @@ export const LESSONS = {
     {
       id: 'time',
       title: 'Now give it years',
-      body: 'Press <kbd>Space</kbd> to speed time up. Grass takes seasons, trees take a ' +
-            'decade. Press <kbd>Y</kbd> for the chart, and <kbd>C</kbd> to compare against ' +
-            'the same land left untreated — that difference is the only real score.',
+      body: 'Press <b>Start year</b> (or <kbd>Space</kbd>) to live through a year. The clock ' +
+            'stops at the end of each one and shows what the weather did. Grass takes seasons, ' +
+            'trees take a decade. <kbd>Y</kbd> shows the chart, <kbd>C</kbd> compares against ' +
+            'the same land left untreated. That difference is the only real score.',
       done: ctx => ctx.year >= 3,
     },
   ],
@@ -77,12 +78,12 @@ export const LESSONS = {
             'Draw a block and apply <b>Clear invasive</b>.',
       done: ctx => ctx.applied.has('clear') },
     { id: 'propagule', title: 'Plant into the gap you made',
-      body: 'Apply <b>Propagule planting</b> over the cleared ground, quickly — bare mud ' +
+      body: 'Apply <b>Propagule planting</b> over the cleared ground, quickly: bare mud ' +
             'is retaken by the fern within a season or two.',
       done: ctx => ctx.applied.has('propagule') },
     { id: 'time', title: 'Give it years',
-      body: 'Press <kbd>Space</kbd> to speed up, <kbd>Y</kbd> for the chart, <kbd>C</kbd> ' +
-            'to compare against the untreated delta.',
+      body: 'Press <b>Start year</b> (or <kbd>Space</kbd>) to live through a year. <kbd>Y</kbd> shows the chart, <kbd>C</kbd> ' +
+            'compares against the untreated delta.',
       done: ctx => ctx.year >= 3 },
   ],
   rainforest: [
@@ -104,8 +105,8 @@ export const LESSONS = {
             'the edge of your planting.',
       done: ctx => ctx.applied.has('firebreak') },
     { id: 'time', title: 'Give it years',
-      body: 'Press <kbd>Space</kbd> to speed up, <kbd>Y</kbd> for the chart, <kbd>C</kbd> ' +
-            'for the counterfactual.',
+      body: 'Press <b>Start year</b> (or <kbd>Space</kbd>) to live through a year. <kbd>Y</kbd> shows the chart, <kbd>C</kbd> ' +
+            'the land left untreated.',
       done: ctx => ctx.year >= 3 },
   ],
 };

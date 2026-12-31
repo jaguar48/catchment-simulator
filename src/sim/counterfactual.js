@@ -15,16 +15,10 @@ export class Counterfactual {
     // treating the real site cannot reach into it.
     this.fields = sourceFields.clone();
     this.eco = new Ecology(this.fields, biome, species);
-    this.accum = 0;
+
   }
 
-  // Stepped coarsely — it only has to produce a credible trajectory, not a view
-  step(dt, t) {
-    this.accum += dt;
-    if (this.accum < 0.5) return;
-    this.eco.step(this.accum, t);
-    this.accum = 0;
-  }
+  step(dt,t) { this.eco.step(dt,t); }
 
   get stats() { return this.eco.stats; }
 }

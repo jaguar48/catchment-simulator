@@ -10,6 +10,8 @@ import { makeTerrainGenerator } from './terrain.js';
 export class Fields {
   constructor(biome, resolution = 192) {
     this.biome = biome;
+    // A field owns its random sequence. The reference run starts with a copy.
+    this.randomState = [...biome.id].reduce((n,c)=>Math.imul(n^c.charCodeAt(0),16777619),2166136261)>>>0;
     this.N = resolution;
     this.SIZE = biome.terrain.size;
     this.CELL = this.SIZE / this.N;
@@ -21,6 +23,11 @@ export class Fields {
     this.moist  = new Float32Array(n);   // rooting-zone water, fraction of capacity
     this.surface= new Float32Array(n);   // peak topsoil wetting this step
     this.topStore=new Float32Array(n);   // the topsoil store itself, mm
+    // Water below the rooting zone. Bare soil cannot evaporate it and shallow
+    // roots cannot reach it, so it carries a dryland site through a dry season
+    // that takes the rooting zone to wilting point. This is what a phreatophyte
+    // such as Faidherbia lives on, and why it can hold leaf in April.
+    this.subsoil=new Float32Array(n);    // mm, reached in proportion to rooting depth
     this.grass  = new Float32Array(n);   // herb cover 0..1
     this.shade  = new Float32Array(n);   // canopy shade 0..1
     this.seeded = new Float32Array(n);   // seed bank
@@ -32,6 +39,10 @@ export class Fields {
     this.salt   = new Float32Array(n);   // porewater salinity 0..1 (coastal sites)
     this.infiltrated = new Float32Array(n); // mm that entered the soil this step
     this.wetness = new Float32Array(n);  // visible dampness, 0..1, decays slowly
+    // Treatments with a lasting footprint on the ground they cover
+    this.rewet  = new Float32Array(n);   // drainage ditch blocked (peatland)
+    this.guard  = new Float32Array(n);   // sprayed against defoliating insects, decays
+    this.park   = new Float32Array(n);   // grazed by a reintroduced herd (tundra)
 
     this.gen = makeTerrainGenerator(biome);
     this.build();
@@ -51,6 +62,10 @@ export class Fields {
     return copy;
   }
 
+  random() {
+    this.randomState=(Math.imul(this.randomState,1664525)+1013904223)>>>0;
+    return this.randomState/4294967296;
+  }
   idx(c, r) { return r * this.N + c; }
   worldX(c) { return (c / (this.N - 1) - 0.5) * this.SIZE; }
   worldZ(r) { return (r / (this.N - 1) - 0.5) * this.SIZE; }
@@ -76,6 +91,7 @@ export class Fields {
     // droplet can circulate and deposit into the same cells repeatedly, which
     // grows spikes. Constrain the result to a plausible envelope around the
     // original landform, then relax the surface the way slope processes do.
+    if(!this.biome.surveyedSurface){
     const before = Float32Array.from(this.h);
     this.erode(this.biome.terrain.erosionDroplets, this.biome.terrain.erosionStrength);
     const T = this.biome.terrain;
@@ -86,6 +102,11 @@ export class Fields {
       else if (d < -maxDev) this.h[i] = before[i] - maxDev;
     }
     this.relax(2);
+    // On a mountain site the carved gorge and the erosion left walls steeper
+    // than rock stands, which drew as thin grey blades. Let anything steeper
+    // than the site's talus angle slump until it holds.
+    if (T.talus) this.talus(T.talus, 40);
+    }
 
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
       const i = this.idx(c, r), x = this.worldX(c), z = this.worldZ(r);
@@ -94,6 +115,8 @@ export class Fields {
       this.soil[i]  = clamp(0.08 + fbm(x * 0.01 + 7, z * 0.01 + 3, 3) * 0.28
                             + Math.min(this.deposit[i] * 2.4, 0.6) + near * 0.35, 0.01, 1.6);
       this.moist[i] = clamp(0.05 + near * 0.35, 0, 1);
+      // Valley bottoms start with a charged subsoil; interfluves nearly dry.
+      this.subsoil[i] = (0.12 + near * 0.55) * 160;
       this.grass[i] = this.moist[i] > 0.24 ? clamp((this.moist[i] - 0.22) * 0.7, 0, 0.3) : 0;
     }
     if (this.biome.terrain.salinity) this.buildSalinity();
@@ -131,7 +154,7 @@ export class Fields {
     const INERTIA = 0.055, CAPACITY = 3.2 * strength * 4, MIN_SLOPE = 0.012,
           DEPOSIT = 0.34, ERODE = strength, GRAVITY = 5, EVAP = 0.024, LIFE = 32;
     for (let d = 0; d < drops; d++) {
-      let x = Math.random() * (N - 2), y = Math.random() * (N - 2);
+      let x = this.random() * (N - 2), y = this.random() * (N - 2);
       let dx = 0, dy = 0, water = 1, speed = 1, sed = 0;
       for (let s = 0; s < LIFE; s++) {
         const cx = Math.floor(x), cy = Math.floor(y);
@@ -192,6 +215,29 @@ export class Fields {
         next[i] = this.h[i] * 0.45 + (sum / 9) * 0.55;
       }
       this.h.set(next);
+    }
+  }
+
+  // Thermal erosion to a talus angle: wherever the drop to a neighbour is
+  // steeper than `maxSlope` (rise over run), part of the excess moves down.
+  // Repeated, this turns knife-edge walls into slopes that could stand.
+  talus(maxSlope, passes = 30) {
+    const N = this.N, CELL = this.CELL, h = this.h;
+    const nb = [[1, 0, 1], [0, 1, 1], [1, 1, 1.41421], [1, -1, 1.41421]];
+    for (let p = 0; p < passes; p++) {
+      let moved = 0;
+      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+        const i = r * N + c;
+        for (const [dc, dr, k] of nb) {
+          const nc = c + dc, nr = r + dr;
+          if (nc < 0 || nr < 0 || nc >= N || nr >= N) continue;
+          const j = nr * N + nc;
+          const diff = h[i] - h[j], lim = maxSlope * CELL * k;
+          if (diff > lim) { const m = (diff - lim) * 0.25; h[i] -= m; h[j] += m; moved += m; }
+          else if (-diff > lim) { const m = (-diff - lim) * 0.25; h[j] -= m; h[i] += m; moved += m; }
+        }
+      }
+      if (moved < 1e-3) break;
     }
   }
 

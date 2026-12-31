@@ -57,6 +57,15 @@ export class Hydrology {
     this.depth = new Float32Array(n);        // flow depth, m
     this.storage = new Float32Array(n);      // depression storage, m³
     this.wetMemory = new Float32Array(n);    // damp ground after water leaves
+    // Flowing water held as a draining store rather than recomputed from the
+    // instantaneous storm discharge. A storm occupies a small part of a step —
+    // half an hour of a seventy-hour step in a Sahel wet season — so reporting
+    // the peak flow depth for the whole step drew a permanent metre-deep river
+    // down a desert wadi for five months of every year. The store fills during
+    // the storm and empties over the following hours, which is what a wadi
+    // actually does, and the recession is set in hours so it behaves correctly
+    // at whatever step size the caller uses.
+    this.flood = new Float32Array(n);        // flowing water depth, m
 
     this.spill = new Float32Array(n);        // level at which a cell overflows
     this.capacity = new Float32Array(n);     // m3 a cell can hold before spilling
@@ -262,7 +271,15 @@ export class Hydrology {
         F.infiltrated[i] += (seep / cellArea) * 1000;
       }
 
-      const total = Math.max(h, ponded);
+      // Fill to the storm's flow depth, then recede on a channel timescale.
+      // DRAIN_HOURS is how long water keeps moving through a cell after the
+      // rain stops: a few hours for a steep wadi.
+      const DRAIN_HOURS = 9;
+      if (h > this.flood[i]) this.flood[i] = h;
+      this.flood[i] *= Math.max(0, 1 - dryHours / DRAIN_HOURS);
+      if (this.flood[i] < 1e-4) this.flood[i] = 0;
+
+      const total = Math.max(this.flood[i], ponded);
       F.water[i] = total;
 
       // Ground stays visibly damp after the water has gone, and channels that

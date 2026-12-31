@@ -1,6 +1,33 @@
+import {shelter} from './architecture.js';
 import { traceRidge } from '../sim/roads.js';
 import * as THREE from 'three';
+import { softDot } from './softDot.js';
 import { TEX } from './textures.js';
+import { logHouse, farmShed, grainElevator, smelter, chimney, fieldStation, SURFACES } from './buildings.js';
+import { addSnow } from './treeShapes.js';
+
+// every solid prop takes snow on its upward faces in winter
+const snowAll = root => root.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => addSnow(m)); });
+
+import { beltPoints } from './fieldPlots.js';
+
+// What lies about on the ground differs by site. Chernozem and peat have no
+// stones in them, a mangrove delta is mud, and the Kalmyk steppe never had
+// trees to leave stumps. Where there is rock it is the site's own: laterite
+// in West Africa, granite and gneiss in the north, limestone at Sochi.
+// rocks: share of the default scatter; stumps: how many, or 'belt' for the
+// line of a shelterbelt that was cut out; tint: the rock colour.
+const GROUND_PROPS = {
+  delta:     { rocks: 0, stumps: 70 },
+  kuban:     { rocks: 0, stumps: 'belt' },
+  meshchera: { rocks: 0, stumps: 90 },
+  kalmykia:  { rocks: 0.15, stumps: 0, tint: 0x8a7a66 },
+  sochi:     { tint: 0x8f897c },
+  elbrus:    { tint: 0x6f6b66 },
+  taiga:     { rocks: 0.5, tint: 0x6e6a62 },
+  kola:      { tint: 0x75726d },
+  kolyma:    { rocks: 0.6, tint: 0x6c6862 },
+};
 
 // Objects of known size. Without these a landscape has no scale and reads
 // as an abstract surface no matter how good the terrain is.
@@ -9,14 +36,18 @@ export function scatterProps(scene, F, biome) {
   const color = new THREE.Color();
 
   // ── laterite boulders and gravel lag ────────────────────────────────────
+  const GP = GROUND_PROPS[biome.id] || {};
+  const rockMax = Math.round(700 * (GP.rocks ?? 1));
+  const tint = GP.tint != null ? new THREE.Color(GP.tint) : null;
+  const tintHSL = tint ? tint.getHSL({}) : null;
   const rockMat = new THREE.MeshStandardMaterial({
-    color: 0x9c7c58, roughness: 1, flatShading: true,
+    color: tint ? 0xffffff : 0x9c7c58, roughness: 1, flatShading: true,
     bumpMap: TEX.grain, bumpScale: 0.5, envMapIntensity: 0.14,
   });
-  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rockMat, 700);
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rockMat, Math.max(1, rockMax));
   rocks.castShadow = true; rocks.receiveShadow = true;
   let n = 0;
-  for (let a = 0; a < 6000 && n < 700; a++) {
+  for (let a = 0; a < 6000 && n < rockMax; a++) {
     const x = (Math.random() - 0.5) * F.SIZE * 0.95;
     const z = (Math.random() - 0.5) * F.SIZE * 0.95;
     const i = F.idx(Math.round(F.colAt(x)), Math.round(F.rowAt(z)));
@@ -27,7 +58,8 @@ export function scatterProps(scene, F, biome) {
     dummy.scale.set(s, s * (0.5 + Math.random() * 0.4), s * (0.8 + Math.random() * 0.4));
     dummy.updateMatrix();
     rocks.setMatrixAt(n, dummy.matrix);
-    color.setHSL(0.07, 0.16 + Math.random() * 0.1, 0.3 + Math.random() * 0.16);
+    if (tintHSL) color.setHSL(tintHSL.h, tintHSL.s * (0.7 + Math.random() * 0.6), tintHSL.l * (0.8 + Math.random() * 0.45));
+    else color.setHSL(0.07, 0.16 + Math.random() * 0.1, 0.3 + Math.random() * 0.16);
     rocks.setColorAt(n, color);
     n++;
   }
@@ -37,11 +69,26 @@ export function scatterProps(scene, F, biome) {
   // ── dead stumps: the woodland this land used to carry ───────────────────
   const stump = new THREE.CylinderGeometry(0.3, 0.62, 1, 7);
   stump.translate(0, 0.42, 0);          // sits into the ground, not on it
+  const stumpMax = GP.stumps === 'belt' ? 220 : (GP.stumps ?? 70);
   const snags = new THREE.InstancedMesh(stump,
-    new THREE.MeshStandardMaterial({ color: 0x6d5c47, roughness: 1, envMapIntensity: 0.1 }), 70);
+    new THREE.MeshStandardMaterial({ color: 0x6d5c47, roughness: 1, envMapIntensity: 0.1 }), Math.max(1, stumpMax));
   snags.castShadow = true;
   let m = 0;
-  for (let a = 0; a < 800 && m < 70; a++) {
+  if (GP.stumps === 'belt') {
+    // the shelterbelt that ran through this block, cut for firewood in the
+    // 1990s: low sawn stumps in rows, on the line where the belts outside
+    // the site still stand
+    for (const p of beltPoints(F.SIZE * 0.47, 6)) {
+      if (m >= stumpMax || !p.main || p.k > 0.55) continue;
+      dummy.position.set(p.x, F.groundY(p.x, p.z) - 0.3, p.z);
+      dummy.rotation.set((p.k - 0.25) * 0.1, p.k * 30, 0);
+      const w = 0.7 + p.k * 1.1;
+      dummy.scale.set(w, 0.55 + p.k * 0.6, w);
+      dummy.updateMatrix();
+      snags.setMatrixAt(m++, dummy.matrix);
+    }
+  }
+  for (let a = 0; a < 800 && m < stumpMax && GP.stumps !== 'belt'; a++) {
     const x = (Math.random() - 0.5) * F.SIZE * 0.9;
     const z = (Math.random() - 0.5) * F.SIZE * 0.9;
     dummy.position.set(x, F.groundY(x, z) - 0.55, z);
@@ -54,30 +101,29 @@ export function scatterProps(scene, F, biome) {
   scene.add(snags);
 
   // ── field station ───────────────────────────────────────────────────────
-  const g = new THREE.Group();
-  const wall = new THREE.MeshStandardMaterial({ color: 0xd6c9ad, roughness: 0.92, envMapIntensity: 0.15 });
-  const roof = new THREE.MeshStandardMaterial({ color: 0x8a7256, roughness: 0.7, metalness: 0.35 });
-  const post = new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 1 });
-
-  const hut = new THREE.Mesh(new THREE.BoxGeometry(8, 3.1, 5.5), wall);
-  hut.position.y = 1.55; hut.castShadow = true; hut.receiveShadow = true; g.add(hut);
-  const top = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.25, 6.8), roof);
-  top.position.y = 3.3; top.castShadow = true; g.add(top);
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.14),
-    new THREE.MeshStandardMaterial({ color: 0x3d3128, roughness: 0.95 }));
-  door.position.set(0, 1.05, 2.8); g.add(door);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 10, 6), post);
-  mast.position.set(6, 5, -2.5); mast.castShadow = true; g.add(mast);
-  const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.1, 12), wall);
-  gauge.position.set(-5.5, 0.55, 2.5); gauge.castShadow = true; g.add(gauge);
-  for (let i = 0; i < 4; i++) {   // shade structure over the veranda
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.6, 6), post);
-    p.position.set(i < 2 ? -4.4 : 4.4, 1.3, i % 2 ? 4.4 : 2.9);
-    p.castShadow = true; g.add(p);
+  const local=['sahel','delta','rainforest'].includes(biome.id);
+  const g=local?new THREE.Group():fieldStation();
+  let sx=-F.SIZE*.28,sz=-F.SIZE*.2;
+  {
+    let best=Infinity;
+    for(let a=-10;a<=Math.ceil(F.SIZE*.61/9);a++)for(let b=-12;b<=Math.ceil(F.SIZE*.55/9);b++){
+      const x=-F.SIZE*.28+9*a,z=-F.SIZE*.2+9*b;
+      const hs=[-5,0,5].flatMap(i=>[-4,0,5].map(j=>F.groundY(x+i,z+j)));
+      const flood=biome.terrain.tidal?Math.max(0,biome.terrain.tidal.meanLevel+1.3-Math.min(...hs)):biome.terrain.sea?Math.max(0,biome.terrain.sea.level+2-Math.min(...hs)):0;
+      const score=Math.max(...hs)-Math.min(...hs)+flood*3+.016*Math.hypot(a,b);
+      if(score<best){best=score;sx=x;sz=z;}
+    }
   }
-  const sx = -F.SIZE * 0.28, sz = -F.SIZE * 0.2;
+  if(local){
+    shelter(g,0,0,0,{lift:biome.id==='delta'?1.8:0,rust:biome.id==='sahel'});
+    const pole=new THREE.Mesh(new THREE.CylinderGeometry(.04,.065,7,10),new THREE.MeshStandardMaterial({color:0x878986}));
+    pole.position.set(-4.7,3,3.3);g.add(pole);
+    const vane=new THREE.Mesh(new THREE.BoxGeometry(1.35,.6,.04),new THREE.MeshStandardMaterial({color:0xcf702e}));
+    vane.position.set(-4.04,5.98,3.3);g.add(vane);
+  }
   g.position.set(sx, F.groundY(sx, sz), sz);
   scene.add(g);
+  snowAll(rocks); snowAll(snags); snowAll(g);
 
   // the station is staffed: two people, which also gives the buildings a
   // human-height reference standing next to them
@@ -97,7 +143,7 @@ export function createDust(scene, F) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const mat = new THREE.PointsMaterial({
-    color: 0xd9c49a, size: 1.6, transparent: true, opacity: 0,
+    color: 0xd9c49a, size: 2.4, transparent: true, opacity: 0, map: softDot(),
     depthWrite: false, sizeAttenuation: true,
   });
   const points = new THREE.Points(geo, mat);
@@ -127,12 +173,12 @@ export function createDust(scene, F) {
 // ════════════════════════════════════════════════════════════════════════════
 
 const MAT = {
-  white: () => new THREE.MeshStandardMaterial({ color: 0xe8e2d2, roughness: 0.85 }),
+  white: SURFACES.white,
   red:   () => new THREE.MeshStandardMaterial({ color: 0xa5402f, roughness: 0.8 }),
-  metal: () => new THREE.MeshStandardMaterial({ color: 0x8d8578, roughness: 0.45, metalness: 0.6 }),
-  wood:  () => new THREE.MeshStandardMaterial({ color: 0x6b5540, roughness: 1 }),
-  thatch:() => new THREE.MeshStandardMaterial({ color: 0xa08a55, roughness: 1 }),
-  rust:  () => new THREE.MeshStandardMaterial({ color: 0x7a4a2c, roughness: 0.9, metalness: 0.3 }),
+  metal: SURFACES.metal,
+  wood:  SURFACES.wood,
+  thatch: SURFACES.thatch,
+  rust:  SURFACES.rust,
 };
 
 function place(group, mesh, x, y, z) {
@@ -170,18 +216,10 @@ export function buildLandmarks(scene, F, biome) {
 
     // ── stilt village over the water ──────────────────────────────────────
     for (let h = 0; h < 7; h++) {
-      const hx = -S * 0.1 + (Math.random() - 0.5) * S * 0.3;
-      const hz = S * 0.18 + (Math.random() - 0.5) * S * 0.25;
-      settlements.push({ x: hx, z: hz, residents: 3 });
-      const base = at(hx, hz);
-      for (let p = 0; p < 4; p++) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 4, 5), MAT.wood());
-        place(g, post, hx + (p % 2 ? 2 : -2), base + 2, hz + (p < 2 ? 2 : -2));
-      }
-      place(g, new THREE.Mesh(new THREE.BoxGeometry(5.4, 2.4, 5.4), MAT.wood()), hx, base + 5.2, hz);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(4.6, 1.9, 4), MAT.thatch());
-      roof.rotation.y = Math.PI / 4;
-      place(g, roof, hx, base + 7.3, hz);
+      const hx = -S*.1+(h-3)*15;
+      const hz = S*.18+Math.sin(h*1.5)*7;
+      settlements.push({x:hx,z:hz,residents:3});
+      shelter(g,hx,at(hx,hz),hz,{lift:3.25,angle:.38*Math.cos(h),rust:h%3!==1});
     }
 
     // ── canoes drawn up on the mud ────────────────────────────────────────
@@ -208,8 +246,17 @@ export function buildLandmarks(scene, F, biome) {
       leg.rotation.set((l < 2 ? 1 : -1) * 0.07, 0, (l % 2 ? 1 : -1) * 0.07);
       place(g, leg, bx + (l % 2 ? 1.3 : -1.3), by + 4.5, bz + (l < 2 ? 1.3 : -1.3));
     }
-    const rotor = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.22, 14), MAT.metal());
-    rotor.rotation.x = Math.PI / 2;
+    const rotor = new THREE.Group();
+    const bladeMat=MAT.metal();
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/8;
+      const blade=new THREE.Mesh(new THREE.BoxGeometry(.39,1.86,.055),bladeMat);
+      blade.rotation.set(.18,.39,-a,'ZXY');
+      place(rotor,blade,1.57*Math.sin(a),1.57*Math.cos(a),0);
+    }
+    for(const r of [.6,2.4])place(rotor,new THREE.Mesh(new THREE.TorusGeometry(r,.052,6,40),bladeMat),0,0,0);
+    const axle=new THREE.Mesh(new THREE.CylinderGeometry(.24,.24,1.14,12),MAT.rust());
+    axle.rotation.x=Math.PI/2;place(rotor,axle,0,0,0);
     place(g, rotor, bx, by + 9.6, bz);
     g.userData.rotor = rotor;
     const trough = new THREE.Mesh(new THREE.BoxGeometry(6, 0.7, 1.6), MAT.white());
@@ -224,10 +271,10 @@ export function buildLandmarks(scene, F, biome) {
       place(g, post, zx + Math.cos(ang) * 13, zy + 0.85, zz + Math.sin(ang) * 13);
     }
     for (let h = 0; h < 3; h++) {
-      const hx = zx + (Math.random() - 0.5) * 14, hz = zz + (Math.random() - 0.5) * 14;
-      settlements.push({ x: hx, z: hz, residents: 5 });
-      place(g, new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 2.2, 8), MAT.white()), hx, at(hx, hz) + 1.1, hz);
-      place(g, new THREE.Mesh(new THREE.ConeGeometry(3, 1.7, 8), MAT.thatch()), hx, at(hx, hz) + 3.1, hz);
+      const angle=h*2.094;
+      const hx=zx+Math.sin(angle)*6.4,hz=zz+Math.cos(angle)*6.4;
+      settlements.push({x:hx,z:hz,residents:5});
+      shelter(g,hx,at(hx,hz),hz,{round:true,angle:angle+Math.PI});
     }
   }
 
@@ -235,8 +282,7 @@ export function buildLandmarks(scene, F, biome) {
     // ── logging camp and the skid trail that opened the block ────────────
     const cx = -S * 0.22, cz = S * 0.26, cy = at(cx, cz);
     settlements.push({ x: cx, z: cz, residents: 4 });
-    place(g, new THREE.Mesh(new THREE.BoxGeometry(9, 3, 5), MAT.rust()), cx, cy + 1.5, cz);
-    place(g, new THREE.Mesh(new THREE.BoxGeometry(10, 0.3, 6), MAT.metal()), cx, cy + 3.2, cz);
+    shelter(g,cx,cy,cz,{rust:true});
     for (let s = 0; s < 14; s++) {                     // stacked logs
       const lx = cx + 9 + (s % 4) * 1.6, lz = cz + Math.floor(s / 4) * 2.2;
       const log = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 7, 8), MAT.wood());
@@ -246,19 +292,115 @@ export function buildLandmarks(scene, F, biome) {
     // ── ranger post on the ridge ──────────────────────────────────────────
     const rx = S * 0.25, rz = -S * 0.2, ry = at(rx, rz);
     settlements.push({ x: rx + 6, z: rz + 6, residents: 2 });
-    for (let p = 0; p < 4; p++) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 7, 5), MAT.wood());
-      place(g, post, rx + (p % 2 ? 2 : -2), ry + 3.5, rz + (p < 2 ? 2 : -2));
-    }
-    place(g, new THREE.Mesh(new THREE.BoxGeometry(6, 2.6, 6), MAT.wood()), rx, ry + 8.3, rz);
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(5.2, 2, 4), MAT.metal());
-    roof.rotation.y = Math.PI / 4;
-    place(g, roof, rx, ry + 10.6, rz);
+    shelter(g,rx,ry,rz,{lift:6});
   }
 
   scene.add(g);
+  // ── Russia ──────────────────────────────────────────────────────────────
+  // a building is seated at the lowest ground under its footprint, with its
+  // footing taking up the slope
+  const seat = (obj, x, z, rot = 0, r = 4) => {
+    let y = Infinity;
+    for (const [dx, dz] of [[-r, -r], [r, -r], [-r, r], [r, r], [0, 0]]) y = Math.min(y, at(x + dx, z + dz));
+    obj.position.set(x, y, z); obj.rotation.y = rot;
+    g.add(obj);
+    return obj;
+  };
+  const ticks = [];
+  const izba = (x, z, rot = 0, opts = {}) => {
+    seat(logHouse(opts), x, z, rot, 4);
+    settlements.push({ x, z, residents: 2 });
+  };
+  if (biome.id === 'kola') {
+    // the smelter on the edge of the site, where the plume comes from
+    const sx = (biome.pressure?.smelter?.x ?? -0.3) * S, sz = (biome.pressure?.smelter?.z ?? 0.1) * S;
+    const cx = Math.max(-S * 0.42, sx - S * 0.12);
+    const plant = seat(smelter(), cx, sz, 0.3, 20);
+    ticks.push(plant);
+    // thinner after the emission cuts, but still a plume you can see
+    g.userData.setSmoke = v => plant.userData.setLevel(0.35 + 0.65 * Math.max(0, Math.min(1.2, v)));
+  }
+  if (biome.id === 'kuban') {
+    // a grain elevator: the reason this field is ploughed to the edge
+    seat(grainElevator(), S * 0.34, -S * 0.3, 0.2, 14);
+  }
+  if (biome.id === 'meshchera') {
+    // the peat-fired power station's chimney on the horizon
+    ticks.push(seat(chimney(), S * 0.44, S * 0.36, 0, 4));
+    izba(-S * 0.22, -S * 0.3, 0.3, { roofColor: 0x7a4a33 });
+  }
+  if (biome.id === 'taiga') { izba(-S * 0.3, S * 0.28, 0.6); izba(-S * 0.27, S * 0.32, 1.2, { roofColor: 0x6e5a48, shutter: 0x4d7a4a }); }
+  if (biome.id === 'kolyma') {
+    // the research station, and the park's fence posts along one side
+    izba(S * 0.3, -S * 0.32, 0.2, { roofColor: 0x7d7f7a }); izba(S * 0.34, -S * 0.3, 0.9, { roofColor: 0x8a5a3a });
+    const post = MAT.wood();
+    for (let k = 0; k < 40; k++) {
+      const x = -S * 0.45 + k * S * 0.0225, z = S * 0.42;
+      place(g, new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.8, 5), post), x, at(x, z) + 0.9, z);
+    }
+  }
+  if (biome.id === 'kalmykia') {
+    // a sheep farm on the open steppe
+    const fx = S * 0.2, fz = S * 0.25, fy = at(fx, fz);
+    seat(farmShed(), fx, fz, 0, 8);
+    const post = MAT.wood();
+    for (let a = 0; a < 30; a++) {
+      const ang = (a / 30) * Math.PI * 2;
+      place(g, new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.4, 5), post),
+        fx + 22 + Math.cos(ang) * 14, fy + 0.7, fz + Math.sin(ang) * 14);
+    }
+    settlements.push({ x: fx, z: fz, residents: 4 });
+  }
+  if (biome.id === 'elbrus') { izba(S * 0.32, S * 0.3, 0.4, { roofColor: 0x5a6a7a }); }
+  g.userData.tick = t => ticks.forEach(o => o.userData.tick?.(t));
+  snowAll(g);
+
   g.userData.settlements = settlements;
   return g;
+}
+
+// Log landings along a haul road: the cleared yards where felled trunks are
+// stacked, butts out, waiting for the trucks. Each is a few stacks of logs in
+// two or three layers, with loose logs and a little bark litter about.
+export function logLandings(scene, F, path, count = 3) {
+  const g = new THREE.Group();
+  const bark = new THREE.MeshStandardMaterial({ color: 0x6b5644, roughness: 0.95, map: TEX.bark || null });
+  const cut = new THREE.MeshStandardMaterial({ color: 0xc9a27a, roughness: 0.9 });
+  const spacing = Math.max(1, Math.floor(path.length / (count + 1)));
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 1; k <= count; k++) {
+    const p = path[k * spacing];
+    if (!p) break;
+    const q = path[Math.min(path.length - 1, k * spacing + 2)] || p;
+    const ang = Math.atan2(q.z - p.z, q.x - p.x) + Math.PI / 2;
+    const stacks = 2 + ((rnd() * 2) | 0);
+    for (let s = 0; s < stacks; s++) {
+      const ox = p.x + Math.cos(ang) * (9 + s * 7) , oz = p.z + Math.sin(ang) * (9 + s * 7);
+      const y0 = F.groundY(ox, oz);
+      const layers = 2 + ((rnd() * 2) | 0);
+      for (let l = 0; l < layers; l++) {
+        const n = 5 - l;
+        for (let i = 0; i < n; i++) {
+          // tropical hardwood logs: 0.6 to 1.1 m across, 9 to 13 m long
+          const r = 0.3 + rnd() * 0.25, len = 9 + rnd() * 4;
+          const log = new THREE.Group();
+          const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.08, len, 10), bark);
+          const endA = new THREE.Mesh(new THREE.CircleGeometry(r, 10), cut);
+          endA.position.y = len / 2 + 0.01; endA.rotation.x = -Math.PI / 2;
+          body.castShadow = true;
+          log.add(body, endA);
+          log.rotation.z = Math.PI / 2;
+          log.rotation.y = ang;
+          const off = (i - (n - 1) / 2) * 1.15;
+          log.position.set(ox + Math.cos(ang + Math.PI / 2) * off, y0 + r + l * 0.95, oz + Math.sin(ang + Math.PI / 2) * off);
+          g.add(log);
+        }
+      }
+    }
+  }
+  scene.add(g);
+  return { group: g, rotors: [] };
 }
 
 // Turbines on the crest, where a ridge has been cleared for them

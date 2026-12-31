@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { softDot } from './softDot.js';
 
 // Flame front and smoke, drawn from the cells the fire model says are alight.
 export class FireVisual {
@@ -12,7 +13,7 @@ export class FireVisual {
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
     this.geo = g;
     this.points = new THREE.Points(g, new THREE.PointsMaterial({
-      size: 5.5, vertexColors: true, transparent: true, opacity: 0.95,
+      size: 5.5, vertexColors: true, transparent: true, opacity: 0.95, map: softDot(),
       blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
     }));
     this.points.frustumCulled = false;
@@ -23,7 +24,7 @@ export class FireVisual {
     sg.setAttribute('position', new THREE.BufferAttribute(this.spos, 3));
     this.smokeGeo = sg;
     this.smoke = new THREE.Points(sg, new THREE.PointsMaterial({
-      color: 0x4a423a, size: 14, transparent: true, opacity: 0.35,
+      color: 0x4a423a, size: 14, transparent: true, opacity: 0.35, map: softDot(),
       depthWrite: false, sizeAttenuation: true,
     }));
     this.smoke.frustumCulled = false;

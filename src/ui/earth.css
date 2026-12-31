@@ -1,0 +1,48 @@
+#earth{position:fixed;inset:0;margin:0;width:100%;height:100dvh;max-width:none;max-height:none;border:0;padding:0;color:#f5f5ea;background:radial-gradient(ellipse at 32% 44%,#234954,#081f2b 54%,#07141e);font:14px Onest,system-ui,sans-serif;overflow:auto}
+#earth header,#earth main{display:flex;align-items:center;justify-content:space-between}
+#earth header{height:68px;padding:0 3vw;border-bottom:1px solid #fff2}
+#earth header b{font-size:19px;font-weight:500}
+#earth header span{color:#9acbb9;margin:0 10px}
+#earth button{background:#ffffff0d;color:inherit;font:inherit;cursor:pointer;border:1px solid #fff3;border-radius:30px;padding:9px 16px}
+#earth button:hover{background:#ffffff26}
+#earth main{height:calc(100% - 68px);max-width:1620px;margin:auto;padding:18px 3vw 18px 0;gap:12px}
+#globe{position:relative;height:100%;flex:1;min-width:0}
+#globe canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#edges{cursor:grab}
+#edges:active{cursor:grabbing}
+#earthHelp{position:absolute;bottom:0;width:100%;text-align:center;color:#b5ccd2;pointer-events:none;font-size:12px}
+#globeTools{position:absolute;left:3vw;bottom:32px;display:grid;gap:7px}
+#globeTools button{width:41px;height:41px;padding:0;background:#0c2434cc;font-size:20px}
+#earth aside{width:min(385px,40vw);background:#f9f7ef;color:#153830;border-radius:24px;max-height:100%;padding:23px;overflow:auto;box-shadow:0 14px 55px #02091066}
+#earth label,#earth small,.geo-line{display:block;font-size:12px;color:#48655b}
+#earth label{text-transform:uppercase;letter-spacing:1.4px;font-size:10.5px;font-weight:650}
+#earth select{font:600 18px Onest,system-ui;width:100%;padding:10px 8px;background:white;color:#133e33;border:1px solid #cbd2c8;border-radius:10px;margin:10px 0}
+#earth #plotPick{font-size:14px;margin:11px 0 0}
+#earth h2{font:500 31px/1.08 Georgia,serif;letter-spacing:-.8px;margin:18px 0 8px}
+#earth p{font-size:14px;line-height:1.45;margin:7px 0 15px}
+.earthStats{display:grid;grid-template-columns:repeat(3,1fr);background:#e6ecdf;border-radius:14px;padding:13px 0;text-align:center;font-size:11px}
+.earthStats strong{display:block;font-size:19px;font-weight:600;margin-bottom:3px}
+.earthStats div+div{border-left:1px solid #c3cfbf}
+.rainChart{display:flex;gap:6px;align-items:flex-end;margin:17px 0 6px}
+.rainChart div{flex:1;color:#416269;text-align:center;font-size:10px}
+.rainChart i{display:block;background:#3e8493;border-radius:4px 4px 0 0;margin-bottom:4px}
+#earth p.sources{color:#48655b;font-size:12px;margin:14px 0}
+.earthGo{display:flex;justify-content:space-between;align-items:center;border-radius:13px;background:#165c46;color:white;padding:15px 18px;font-weight:600;text-decoration:none}
+.earthGo:hover{background:#114533}
+.earthCampaigns{margin-top:15px}
+.earthCampaigns a{display:inline-block;color:#1d6148;font-size:13px;margin:7px 14px 0 0}
+@media(max-width:720px){
+ #earth header{height:55px}
+ #earth header b{display:none}
+ #earth main{display:block;height:auto;padding:0 10px 16px}
+ #earth aside{width:100%;max-height:none;padding:18px}
+ #globe{height:42dvh;min-height:250px;margin-bottom:13px}
+ #globeTools{left:0;bottom:10px}
+ #globeTools button{width:35px;height:35px}
+ #earthHelp{font-size:10px}
+ #earth button{font-size:12px}
+}
+.earthActions{display:flex;gap:7px;margin-bottom:11px}
+#earth .earthActions button{border:1px solid #97aca4;font-size:13px;padding:9px 13px;font-weight:550}
+#earth .earthActions button:hover{background:#e1ede5}
+#earth #chooseSize{margin:0 0 9px;font-size:14px}

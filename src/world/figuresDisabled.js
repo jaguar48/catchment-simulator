@@ -1,3 +1,4 @@
+// Legacy figures only. The current fieldworker and herds use fauna.js.
 // ════════════════════════════════════════════════════════════════════════════
 //  FIGURES DISABLED
 //

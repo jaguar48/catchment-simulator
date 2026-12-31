@@ -5,8 +5,13 @@
 //  quality of the light. The generator reads this; nothing else is hardcoded.
 // ════════════════════════════════════════════════════════════════════════════
 
+import { PRESSURES } from './pressures.js';
+import { objectivesFor } from './objectives.js';
+import { RUSSIA_BIOMES, RUSSIA_ORDER } from './russia.js';
+
 export const SAHEL = {
   id: 'sahel',
+  pressure: PRESSURES.sahel,
   name: 'Desert Bloom',
   subtitle: 'Sahelian dryland reclamation',
   blurb: 'Reclaim degraded farmland on the desert margin before the dunes take it.',
@@ -44,7 +49,7 @@ export const SAHEL = {
   // species come from the trait table; nothing here ranks them
   speciesSet: 'sahel',
 
-  treatments: ['seed', 'plant', 'bund', 'rip', 'fence', 'burn', 'pond'],
+  treatments: ['rip', 'bund', 'seed', 'fmnr', 'plant', 'fence', 'pond', 'burn', 'agree'],
 
   // objectives read the community's functional state, not a points total
   objectives: [
@@ -81,6 +86,7 @@ export const SAHEL = {
 // ════════════════════════════════════════════════════════════════════════════
 export const DELTA = {
   id: 'delta',
+  pressure: PRESSURES.delta,
   name: 'Tidal Ground',
   subtitle: 'Mangrove delta under oil and invasion',
   blurb: 'Cleared creeks, spilled crude, and nypa palm taking the ground mangrove lost.',
@@ -99,7 +105,8 @@ export const DELTA = {
   site: 'bonny',
 
   palette: {
-    sand: 0x6b6250, bare: 0x4a4638, rock: 0x554e42, crust: 0x3d4034,
+    // delta mud is a warm grey-brown; the cooler greys read as slate
+    sand: 0x7d6c55, bare: 0x5e5140, rock: 0x5c5243, crust: 0x4c4636,
     grass: 0x4d6b38, lush: 0x2c4d28, shade: 0x1e3320,
     sky: { turbidity: 4.2, rayleigh: 2.4, mie: 0.008 },
     fog: { color: 0xa8b4ae, density: 0.0016 },
@@ -107,8 +114,10 @@ export const DELTA = {
   },
 
   speciesSet: 'mangrove',
-  waterColor: { shallow: [0.30, 0.31, 0.26], deep: [0.05, 0.11, 0.12] },
-  treatments: ['propagule', 'clear', 'channel', 'plant', 'fence'],
+  // creek water over mud is brown with silt; lighter than this it showed
+  // almost white under an overcast sky
+  waterColor: { shallow: [0.16, 0.13, 0.08], deep: [0.07, 0.075, 0.06] },
+  treatments: ['clear', 'propagule', 'channel', 'plant', 'fence', 'agree'],
 
   objectives: [
     { id: 'canopy', label: 'Close mangrove canopy over 35% of the delta', test: s => s.canopy >= 0.35,
@@ -135,6 +144,7 @@ export const DELTA = {
 // ════════════════════════════════════════════════════════════════════════════
 export const RAINFOREST = {
   id: 'rainforest',
+  pressure: PRESSURES.rainforest,
   name: 'The Arrested Gap',
   subtitle: 'Logged tropical forest that will not close',
   blurb: 'Skid trails, weed thickets and dry-season fire hold the canopy open. Break the cycle.',
@@ -163,11 +173,11 @@ export const RAINFOREST = {
   },
 
   speciesSet: 'forest',
-  treatments: ['weed', 'plant', 'firebreak', 'seed', 'fence'],
+  treatments: ['weed', 'plant', 'seed', 'firebreak', 'fence', 'agree'],
 
   objectives: [
     { id: 'canopy', label: 'Close canopy over 60% of the block',      test: s => s.canopy >= 0.60,
-      impact: 'The gap has closed for good — light-hungry weed can no longer get a footing' ,
+      impact: 'The gap has closed for good: light-hungry weed can no longer get a footing' ,
       progress: s => s.canopy / 0.60, },
     { id: 'weed',   label: 'Suppress weed thicket below 12%',         test: s => s.invasive < 0.12,
       impact: 'Less standing fuel for the next dry season, and less to out-compete new seedlings' ,
@@ -181,14 +191,30 @@ export const RAINFOREST = {
   ],
   // closed lowland rainforest runs 400-600 stems/ha over 10 cm dbh, and the
   // canopy cannot close at anything less
-  // the haul road that opened the block, and the turbines the clearance paid for
-  ridgeRoad: { halfWidth: 5, turbines: 4 },
+  // the haul road that opened the block, with log landings where the felled
+  // timber was stacked for the trucks (there are no wind farms in Cross River)
+  ridgeRoad: { halfWidth: 5, landings: 3 },
   maxStemsPerHa: 460,
   remnantStemsPerHa: 14,      // logged, not clearfelled: the stems left standing
   horizon: { mountains: true, height: 420 },
   startFunds: 1300, yearsAllowed: 35,
 };
 
-export const BIOMES = { sahel: SAHEL, delta: DELTA, rainforest: RAINFOREST };
+export const BIOMES = { sahel: SAHEL, delta: DELTA, rainforest: RAINFOREST, ...RUSSIA_BIOMES };
+
+// Measured objectives replace the authored ones wherever calibration has been
+// run (see config/objectives.js). The authored lists above remain the fallback.
+for (const b of Object.values(BIOMES)) {
+  const ha = (b.terrain.size * b.terrain.size) / 10000;
+  const measured = objectivesFor(b.id, ha, b);
+  if (measured) {
+    // kept for reference, but not enumerable: tests and saves clone biomes as
+    // plain data, and the authored list carries predicate functions
+    Object.defineProperty(b, 'authoredObjectives', { value: b.objectives, enumerable: false });
+    b.objectives = measured;
+  }
+}
 export const LEVEL_ORDER = ['sahel', 'delta', 'rainforest'];
+export { RUSSIA_ORDER };
+export const ALL_LEVELS = [...LEVEL_ORDER, ...RUSSIA_ORDER];
 export default SAHEL;

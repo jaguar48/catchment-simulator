@@ -83,7 +83,7 @@ export function traceRidge(F, startX, startZ, steps = 90, stepLen = null) {
     if (bestAng === null) {
       const inward = Math.atan2(-z, -x);
       if (Math.abs(inward - heading) < 0.2) break;
-      heading = inward + (Math.random() - 0.5) * 0.4;
+      heading = inward + (F.random() - 0.5) * 0.4;
       continue;
     }
 

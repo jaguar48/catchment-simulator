@@ -9,7 +9,7 @@
 //  change the paths below. Nothing else in the codebase needs to know.
 // ════════════════════════════════════════════════════════════════════════════
 
-const M = '/materials/';
+const M = './materials/';
 
 const layer = (dir, name, tint, repeat, roughness) => ({
   albedo: `${M}${dir}/${name}_diff.jpg`,
@@ -43,12 +43,74 @@ export const MATERIAL_SETS = {
     rock:   layer('rainforest', 'rock',       0xffffff, 380, 0.76),
     veg:    layer('rainforest', 'leaflitter', 0xffffff, 280, 0.92),
   },
+  // ── Russia ──────────────────────────────────────────────────────────────
+  steppe: {
+    ground: layer('steppe', 'sand',   0xffffff, 300, 0.93),
+    crust:  layer('steppe', 'crust',  0xffffff, 340, 0.80),   // sheep-track compaction
+    rock:   layer('steppe', 'gravel', 0xffffff, 420, 0.84),
+    veg:    layer('steppe', 'grass',  0xffffff, 300, 0.95),
+  },
+  chernozem: {
+    ground: layer('chernozem', 'soil',    0xffffff, 260, 0.90),  // ploughed black earth
+    crust:  layer('chernozem', 'cracked', 0xffffff, 320, 0.76),
+    rock:   layer('chernozem', 'loess',   0xffffff, 380, 0.84),  // gully walls
+    veg:    layer('chernozem', 'sward',   0xffffff, 300, 0.94),
+  },
+  peat: {
+    ground: layer('peat', 'peat',   0xffffff, 260, 0.84),
+    crust:  layer('peat', 'burnt',  0xffffff, 300, 0.88),
+    rock:   layer('peat', 'sand',   0xffffff, 380, 0.86),        // mineral floor of a cutting
+    veg:    layer('peat', 'moss',   0xffffff, 280, 0.92),
+  },
+  colchic: {
+    ground: layer('colchic', 'soil',   0xffffff, 260, 0.86),
+    crust:  layer('colchic', 'path',   0xffffff, 300, 0.72),
+    rock:   layer('colchic', 'flysch', 0xffffff, 380, 0.76),
+    veg:    layer('colchic', 'litter', 0xffffff, 280, 0.92),
+  },
+  alpine: {
+    ground: layer('alpine', 'till',  0xffffff, 280, 0.82),        // moraine
+    crust:  layer('alpine', 'silt',  0xffffff, 320, 0.72),
+    rock:   layer('alpine', 'scree', 0xffffff, 360, 0.78),
+    veg:    layer('alpine', 'turf',  0xffffff, 300, 0.94),
+  },
+  taiga: {
+    ground: layer('taiga', 'needles', 0xffffff, 260, 0.90),
+    crust:  layer('taiga', 'podzol',  0xffffff, 300, 0.86),
+    rock:   layer('taiga', 'rock',    0xffffff, 380, 0.78),
+    veg:    layer('taiga', 'moss',    0xffffff, 280, 0.92),
+  },
+  tundra: {
+    ground: layer('tundra', 'silt',     0xffffff, 260, 0.74),
+    crust:  layer('tundra', 'polygons', 0xffffff, 120, 0.80),     // polygons are metres across
+    rock:   layer('tundra', 'gravel',   0xffffff, 400, 0.84),
+    veg:    layer('tundra', 'tussock',  0xffffff, 260, 0.92),
+  },
+  kola: {
+    ground: layer('kola', 'barren',  0xffffff, 300, 0.80),
+    crust:  layer('kola', 'crust',   0xffffff, 340, 0.78),
+    rock:   layer('kola', 'granite', 0xffffff, 380, 0.76),
+    veg:    layer('kola', 'heath',   0xffffff, 280, 0.92),
+  },
 };
 
 // three.js ships example textures in its git repo but NOT in the npm package,
 // so anything pulled from it has to come from the GitHub CDN endpoint.
 const THREE_TEX = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r180/examples/textures/';
-export const BARK = THREE_TEX + 'hardwood2_diffuse.jpg';
-export const BARK_BUMP = THREE_TEX + 'hardwood2_bump.jpg';
-export const WATER_NORMAL = THREE_TEX + 'waternormals.jpg';
-export const DETAIL = M + 'sahel/crust_diff.jpg';
+const scans = {
+  sahel:['red_sand','dry_mud_field_001','dry_ground_rocks','aerial_grass_rock'],
+  delta:['brown_mud','dry_mud_field_001','rock_ground','brown_mud_leaves_01'],
+  rainforest:['forest_ground_04','brown_mud','rock_ground','brown_mud_leaves_01'],
+};
+for(const [id,set] of Object.entries(MATERIAL_SETS)) {
+  if(!scans[id])continue;
+  Object.values(set).forEach((spec,i)=>{
+    const path='./field/'+scans[id][i];
+    spec.albedo=path+'_diff.jpg';
+    spec.normal=path+'_nor_gl.jpg';
+  });
+}
+export const BARK='./field/fever_tree_bark_diff.jpg';
+export const BARK_BUMP='./field/fever_tree_bark_nor_gl.jpg';
+export const WATER_NORMAL='./field/water.jpg';
+export const DETAIL='./field/dry_ground_rocks_diff.jpg';

@@ -3,6 +3,9 @@ import { TREATMENTS, polygonArea, zoneStats, prognosis,
 import { GUIDANCE, currentStep } from '../config/guidance.js';
 import { clamp } from '../sim/util.js';
 import { MONTHS } from '../config/sites.js';
+import { icon, hydrateIcons } from './icons.js';
+import { SCENARIOS, SCENARIO_ORDER } from '../sim/climate.js';
+import { paintScene } from './scenes.js';
 
 const el = id => document.getElementById(id);
 
@@ -16,23 +19,61 @@ export class HUD {
     el('title').textContent = biome.name;
     el('subtitle').textContent = biome.subtitle;
     el('blurb').textContent = biome.blurb;
+    this.drawArrivalMap();
     el('siteName').textContent = site.name.split(',')[0];
     el('siteCoords').textContent =
       `${site.lat.toFixed(2)}°${site.lat >= 0 ? 'N' : 'S'} ` +
       `${Math.abs(site.lon).toFixed(2)}°${site.lon >= 0 ? 'E' : 'W'}`;
-    document.title = `Catchment — ${biome.name}`;
+    document.title = `${biome.name}: Catchment`;
+
+    this.buildClimate();
+    hydrateIcons();
+    this.buildIntroBrief();
+    const area=document.createElement('p'),width=biome.terrain.size;
+    area.textContent=(biome.extent?'Landscape':'Field')+' · '+(width/1000).toFixed(1)+' km across · '+(width**2/10000).toLocaleString('en')+' ha open for restoration';
+    el('introBrief').prepend(area);
+    if(biome.surveyedSurface&&!biome.atlasId){
+      const note=document.createElement('p');
+      note.textContent='Copernicus GLO-30 surface · simulated land use and habitats'+(biome.id==='kolyma'?' · Chersky climate, nearby lowland plot':'');
+      el('introBrief').appendChild(note);
+    }
+    const pl = el('prLabel');
+    if (pl) pl.textContent = biome.pressure?.label || 'Land use';
 
     this.buildTools();
     this.buildObjectives();
-    this.guide = GUIDANCE[biome.id] || null;
+    this.guide = biome.atlasId?null:GUIDANCE[biome.id] || null;
     this.buildPlan();
     this.lastAdvice = null;
     this.bindTabs();
 
+    this.fitRail();
+    addEventListener('resize', () => this.fitRail());
+    if (window.ResizeObserver && el('bottomleft')) new ResizeObserver(() => this.fitRail()).observe(el('bottomleft'));
     el('apply').addEventListener('click', () => handlers.apply());
     el('cancel').addEventListener('click', () => handlers.cancel());
     el('begin').addEventListener('click', () => handlers.begin());
     this.defaultHint();
+  }
+
+  // The left column holds four cards and the advisor sits under it. On a
+  // short window they used to overlap; the column now ends above the advisor
+  // and scrolls if there is more than fits.
+  fitRail() {
+    const rail = el('rail'), bl = el('bottomleft');
+    if (!rail) return;
+    const top = rail.getBoundingClientRect().top;
+    const box = bl?.getBoundingClientRect();
+    const floor = box && box.height > 0 ? box.top - 10 : innerHeight - 12;
+    rail.style.maxHeight = Math.max(120, floor - top) + 'px';
+    this.railFade();
+  }
+
+  railFade() {
+    const rail = el('rail');
+    if (!rail) return;
+    if (!this._railScroll) { rail.addEventListener('scroll', () => this.railFade(), { passive: true }); this._railScroll = true; }
+    rail.classList.toggle('more', rail.scrollTop + rail.clientHeight < rail.scrollHeight - 4);
   }
 
   bindTabs() {
@@ -49,13 +90,13 @@ export class HUD {
   buildSpeciesPicker(species) {
     const sel = document.getElementById('speciesPick');
     if (!sel) return;
-    sel.innerHTML = '<option value="">Auto — best suited to each cell</option>' +
+    sel.innerHTML = '<option value="">Auto: best suited to each cell</option>' +
       species.map(s => {
         const traits = s.form === 'tree'
           ? `${s.rootDepth} m roots · drought ${Math.round(s.droughtTol * 100)}%` +
             (s.nFix > 0 ? ' · fixes N' : '')
           : `${s.lifespan <= 1 ? 'annual' : 'perennial'} · palatability ${Math.round(s.palatability * 100)}%`;
-        return `<option value="${s.id}" data-form="${s.form}">${s.name} — ${traits}</option>`;
+        return `<option value="${s.id}" data-form="${s.form}">${s.name}: ${traits}</option>`;
       }).join('');
     sel.addEventListener('change', () => { this.handlers.chooseSpecies(sel.value || null); });
   }
@@ -71,26 +112,180 @@ export class HUD {
         !(wanted === 'grass' && opt.dataset.form === 'shrub');
   }
 
-  buildTools() {
-    const wrap = el('toolList');
-    wrap.innerHTML = '';
-    this.biome.treatments.forEach((id, k) => {
-      const t = TREATMENTS[id];
-      const b = document.createElement('button');
-      b.className = 'tool';
-      b.dataset.tool = id;
-      b.innerHTML =
-        `<span class="row"><span class="tname">${t.name}</span>` +
-        `<span class="cost">${t.rate}/ha</span></span>` +
-        `<span class="tsub">${t.sub}</span>` +
-        `<span class="chips">` + RESOURCE_KEYS
-          .filter(k => (t.cost?.[k] || 0) > 0)
-          .map(k => `<span class="chip chip-${k}">${RESOURCES[k].short} ${t.cost[k]}</span>`)
-          .join('') + `</span>` +
-        `<span class="trule">${t.rule}</span>`;
-      b.addEventListener('click', () => this.handlers.selectTool(id));
-      wrap.appendChild(b);
+  // The level card before play: what is breaking the place, and what you are
+  // asked to achieve, with where the bar sits against doing nothing.
+  buildIntroBrief() {
+    const box = el('introBrief');
+    if (!box) return;
+    const p = this.biome.pressure;
+    box.innerHTML = this.climateBriefHTML() +
+      (p ? `<div class="ib-pressure"><span class="ib-k">${icon('pressure')}What is breaking this place</span>
+              <b>${p.label}</b><p>${(p.note || '').replace(/\s+/g, ' ')}</p></div>` : '') +
+      `<div class="ib-objs"><span class="ib-k">What you are asked to achieve</span>` +
+      this.biome.objectives.map(o => `<div class="ib-obj"><span class="ib-dot"></span><span>${o.label}` +
+        (o.basis ? `<em>${o.basis}</em>` : '') + `</span></div>`).join('') + `</div>`;
+  }
+
+  // The arrival card carries a survey sheet of the site: contours from the
+  // terrain the level is about to generate, with its coordinates.
+  drawArrivalMap() {
+    const cv = el('arriveArt'), cap = el('siteMapCap');
+    if (!cv) return;
+    requestAnimationFrame(() => {
+      paintScene(cv, this.biome.id, this.biome, { detail: 1.6 });
+      cv.classList.add('painted');
     });
+    const s = this.site;
+    if (cap && s) {
+      const ns = `${Math.abs(s.lat).toFixed(2)}° ${s.lat >= 0 ? 'N' : 'S'}`;
+      const ew = `${Math.abs(s.lon).toFixed(2)}° ${s.lon >= 0 ? 'E' : 'W'}`;
+      cap.textContent = `${s.name}, ${ns} ${ew}`;
+    }
+  }
+
+  // ── climate ─────────────────────────────────────────────────────────────
+  // For sites with a warming trend: a scenario picker on the arrival card, a
+  // live readout in the rail, and the story with its sources in its own tab.
+  get warming() { return this.site.warming || null; }
+
+  scenarioPicker() {
+    const now = this.biome.scenario || 'today';
+    return `<div class="scen" role="group" aria-label="Climate">` + SCENARIO_ORDER.map(id => {
+      const sc = SCENARIOS[id];
+      return `<button class="scen-b${id === now ? ' on' : ''}" data-scen="${id}" title="${sc.note}">` +
+        `<b>${sc.label}</b><span class="mono">${sc.year}</span></button>`;
+    }).join('') + `</div><p class="scen-note">${SCENARIOS[now].note}` +
+      (this.biome.scenarioNotes?.[now] ? ` ${this.biome.scenarioNotes[now]}` : '') + `</p>`;
+  }
+
+  climateBriefHTML() {
+    const c = this.biome.climate, w = this.warming;
+    if (!c || !w) return '';
+    const li = arr => arr.map(t => `<li>${t}</li>`).join('');
+    return `<div class="ib-climate">
+      <span class="ib-k">${icon('thermo')}Warming ${w.perDecade.toFixed(2)} °C a decade
+        <em>(${w.basis})</em></span>
+      <b class="ib-head">${c.headline}</b>
+      <div class="ib-cols">
+        <div class="ib-col worse"><span>Made worse</span><ul>${li(c.worse.slice(0, 2))}</ul></div>
+        <div class="ib-col better"><span>Made better</span><ul>${li(c.better.slice(0, 2))}</ul></div>
+      </div>
+      <span class="ib-k">Play this place in</span>
+      ${this.scenarioPicker()}
+    </div>`;
+  }
+
+  buildClimate() {
+    const c = this.biome.climate, w = this.warming;
+    if (!w) return;
+    el('climateCard')?.classList.remove('hidden');
+    el('climateTab')?.classList.remove('hidden');
+    const story = el('climateStory');
+    if (story && c) {
+      const li = arr => (arr || []).map(t => `<li>${t}</li>`).join('');
+      const src = (c.sources || []).map(x => Array.isArray(x)
+        ? `<li><a href="${x[1]}" target="_blank" rel="noopener">${x[0]}</a></li>` : `<li>${x}</li>`).join('');
+      story.innerHTML =
+        `<div class="cs-head">${c.headline}</div>` +
+        `<div class="cs-trend"><b class="mono">${w.perDecade >= 0 ? '+' : ''}${w.perDecade.toFixed(2)} °C</b> per decade · ${w.basis}<em>${w.source}</em></div>` +
+        `<span class="micro">Made worse</span><ul class="cs-list worse">${li(c.worse)}</ul>` +
+        `<span class="micro">Made better</span><ul class="cs-list better">${li(c.better)}</ul>` +
+        `<span class="micro">What people have done</span><ul class="cs-list people">${li(c.people)}</ul>` +
+        `<span class="micro">Play it again in</span>${this.scenarioPicker()}` +
+        `<span class="micro">Sources</span><ul class="cs-src">${src}<li>Site climate: ${this.site.source}</li></ul>` +
+        `<p class="cs-foot">Lines marked (model) are what this simulation shows, not a citation.</p>`;
+    }
+    // switching scenario restarts the level in that climate
+    document.addEventListener('click', e => {
+      const b = e.target.closest?.('.scen-b');
+      if (!b) return;
+      const q = new URLSearchParams(location.search);
+      q.set('climate', b.dataset.scen);
+      location.search = q.toString();
+    });
+  }
+
+  updateClimate(eco) {
+    const s = eco.stats;
+    if (!this.warming || !eco.cold) return;
+    const sign = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
+    el('clYear').textContent = s.calendarYear ?? '—';
+    el('clAir').textContent = `${sign(eco.airT ?? 0)}°`;
+    el('clWarm').textContent = `${sign(s.warming ?? 0)}°`;
+    const cm = Math.round((s.snowDepth ?? 0) * 100);
+    el('clSnow').textContent = cm > 0 ? `${cm} cm` : 'none';
+    const then = eco.climate.normalGrowingDaysAt(1985);
+    const gd = Math.round(s.growingDays ?? 0);
+    const dd = then ? gd - then : 0;
+    el('clSeason').innerHTML = `${gd} days` +
+      (dd ? ` <i class="cl-vs">${dd > 0 ? '+' : '−'}${Math.abs(dd)} on 1985</i>` : '');
+    el('clSeason').title = `Days above 5 °C. In the climate of 1985 this site had about ${then}.`;
+    const rows = [];
+    if (s.permafrostT !== undefined) {
+      rows.push(['Ground temperature', `${sign(s.permafrostT)} °C`]);
+      rows.push(['Summer thaw depth', `${Math.round(s.activeLayer * 100)} cm`]);
+    } else if (s.pest !== undefined) {
+      rows.push(['Moth outbreak', `${Math.round(s.pest * 100)}%`]);
+      rows.push(['Generations a year', (s.generations ?? 0).toFixed(1)]);
+    } else if (s.toxicity !== undefined) {
+      rows.push(['Soil metal load', `${Math.round(s.toxicity * 100)}%`]);
+      rows.push(['Smelter emissions', s.emission != null ? `${Math.round(s.emission * 100)}% of 1999` : '—']);
+    } else if (this.biome.pressure?.kind === 'drainage') {
+      rows.push(['Peat rewetted', `${Math.round((s.rewetShare ?? 0) * 100)}%`]);
+    }
+    const put = (k, row) => {
+      const r = el(row === 1 ? 'clExtraRow' : 'clExtraRow2');
+      if (!k) { r?.classList.add('hidden'); return; }
+      r?.classList.remove('hidden');
+      el(row === 1 ? 'clExtraK' : 'clExtraK2').textContent = k[0];
+      el(row === 1 ? 'clExtra' : 'clExtra2').textContent = k[1];
+    };
+    put(rows[0], 1); put(rows[1], 2);
+  }
+
+  // Tools live in a dock under your hand; the Plan tab holds the full card for
+  // whichever one is selected, so the rule and costs are there when you need
+  // them and out of the way when you do not.
+  buildTools() {
+    const dock = el('dock');
+    if (dock) {
+      dock.innerHTML = '';
+      this.biome.treatments.forEach((id, k) => {
+        const t = TREATMENTS[id];
+        const b = document.createElement('button');
+        b.className = 'dtool';
+        b.dataset.tool = id;
+        b.title = `${t.name}: ${t.sub}`;
+        b.innerHTML = `${icon(id)}<span class="dname">${t.short || t.name}</span><kbd>${k + 1}</kbd>` +
+          `<span class="dtip"><b>${t.name}</b><span class="dsub">${t.sub}</span>` +
+          `<span class="chips">` + RESOURCE_KEYS.filter(r => (t.cost?.[r] || 0) > 0)
+            .map(r => `<span class="chip chip-${r}">${RESOURCES[r].short} ${t.cost[r]}</span>`).join('') +
+          `<span class="per">${t.social ? 'whole site' : 'per ha'}</span></span>` +
+          `<span class="drule">${t.rule}</span></span>`;
+        b.addEventListener('click', () => this.handlers.selectTool(id));
+        dock.appendChild(b);
+      });
+    }
+    this.renderToolDetail(null);
+  }
+
+  renderToolDetail(id) {
+    const wrap = el('toolList');
+    if (!wrap) return;
+    if (!id) {
+      wrap.innerHTML = `<div class="tool-empty">Pick a tool from the dock below, or press its number key.</div>`;
+      return;
+    }
+    const t = TREATMENTS[id];
+    wrap.innerHTML =
+      `<div class="tool on" data-tool="${id}">` +
+      `<span class="row">${icon(id)}<span class="tname">${t.name}</span>` +
+      `<span class="cost">${t.social ? 'whole site' : 'per ha'}</span></span>` +
+      `<span class="tsub">${t.sub}</span>` +
+      `<span class="chips">` + RESOURCE_KEYS.filter(k => (t.cost?.[k] || 0) > 0)
+        .map(k => `<span class="chip chip-${k}">${RESOURCES[k].short} ${t.cost[k]}</span>`).join('') + `</span>` +
+      `<span class="tdesc">${t.desc}</span>` +
+      `<span class="trule">${t.rule}</span></div>`;
   }
 
   // The ordered sequence, with the reason for each step. Order is the whole
@@ -116,7 +311,7 @@ export class HUD {
 
   updatePlan(stats) {
     if (!this.guide) return;
-    const now = currentStep(this.biome.id, stats);
+    const now = this.biome.atlasId?null:currentStep(this.biome.id, stats);
     for (const s of this.guide.buildOrder) {
       const node = el('plan-' + s.step);
       if (!node) continue;
@@ -159,7 +354,9 @@ export class HUD {
   }
 
   setTool(tool) {
-    document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
+    document.querySelectorAll('.dtool').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
+    this.renderToolDetail(tool);
+    this.showSpeciesPicker?.(tool);
     if (tool) this.showTab('treat');
   }
 
@@ -167,6 +364,26 @@ export class HUD {
   //    actually achieve on this particular ground ──────────────────────────
   updateApply(perim, pools, fields, eco) {
     const bar = el('actionbar');
+    const social = perim.tool && TREATMENTS[perim.tool]?.social;
+    if (social) {
+      // A whole-site action: no perimeter to trace, the bar goes straight up.
+      bar.classList.remove('hidden');
+      el('hint').style.opacity = 0;
+      const t = TREATMENTS[perim.tool];
+      const ic = el('abIcon'); if (ic) ic.innerHTML = icon(perim.tool);
+      const cost = scaleCost(perim.tool, 1);
+      const ok = canAfford(cost, pools);
+      el('abTool').textContent = t.name;
+      el('abMeta').textContent = 'Whole site · ' + RESOURCE_KEYS.filter(k => (cost[k] || 0) > 0)
+        .map(k => `${cost[k]} ${RESOURCES[k].label.toLowerCase()}`).join(', ');
+      const p = eco ? prognosis(perim.tool, {}, eco) : null;
+      const note = el('abNote');
+      note.style.color = ok ? 'var(--living)' : 'var(--rust)';
+      note.textContent = ok ? (p ? p.text : '') : `Short of ${shortfall(cost, pools).join(' and ').toLowerCase()}.`;
+      const outcome = el('abOutcome'); if (outcome) outcome.textContent = t.desc || '';
+      el('apply').disabled = !ok;
+      return;
+    }
     if (!perim.pts.length) { bar.classList.add('hidden'); el('hint').style.opacity = 1; return; }
     bar.classList.remove('hidden');
     el('hint').style.opacity = 0;
@@ -174,6 +391,7 @@ export class HUD {
     const closed = perim.closed;
     const ha = closed ? polygonArea(perim.pts) / 10000 : 0;
     const t = perim.tool ? TREATMENTS[perim.tool] : null;
+    const ic = el('abIcon'); if (ic) ic.innerHTML = t ? icon(perim.tool) : '';
 
     el('abTool').textContent = t ? t.name : (closed ? 'Choose a treatment' : 'Tracing perimeter');
     el('abMeta').textContent = closed
@@ -228,17 +446,48 @@ export class HUD {
       '<div class="sp"><span>Nothing established</span><span class="mono">—</span></div>';
   }
 
+  // Twelve marks for the months of the year being lived, each as tall as the
+  // site's normal rain for that month, so the shape of the rainy season is
+  // there in the top bar. Gone months darken; the month now is green;
+  // freezing months are grey-blue.
+  updateMonths(state, eco) {
+    const box = el('months');
+    if (!box) return;
+    if (!this._months) {
+      const rain = this.site.monthlyRain, top = Math.max(...rain, 1);
+      const cold = this.site.monthlyTemp ? this.site.monthlyTemp.map(t => t < 0) : [];
+      box.innerHTML = MONTHS.map((m, i) =>
+        `<i class="${cold[i] ? 'cold' : ''}" style="height:${(3 + 16 * rain[i] / top).toFixed(1)}px" ` +
+        `title="${m}: ${Math.round(rain[i])} mm in a normal year"></i>`).join('');
+      this._months = [...box.children];
+    }
+    const living = state.phase === 'season';
+    const done = state.phase === 'review' || state.finished;
+    this._months.forEach((n, i) => {
+      n.classList.toggle('past', done || (living && i < eco.month));
+      n.classList.toggle('now', living && i === eco.month);
+    });
+  }
+
   meter(name, value, text) {
-    el('f-' + name).style.width = clamp(value * 100, 0, 100) + '%';
+    el('f-' + name).style.setProperty('--p', String(clamp(+value || 0, 0, 1)));
     el('v-' + name).textContent = text;
   }
 
   update(state, eco, survey, shadow) {
     const s = eco.stats;
     this.updatePlan(s);
-    el('year').textContent = String(state.year).padStart(2, '0');
-    el('season').textContent = (MONTHS[eco.month] || '—') +
-      (eco.isWet ? ' · wet' : eco.isDry ? ' · dry' : '');
+    this.updateClimate(eco);
+    this.railFade();
+    // the year being lived, or the one about to start while the clock is stopped
+    const living = state.phase === 'season';
+    el('year').textContent = String(Math.min(state.year + 1, this.biome.yearsAllowed)).padStart(2, '0');
+    el('season').textContent = state.finished ? 'Finished'
+      : !living ? (state.year === 0 ? 'Planning' : 'Between years')
+      : (MONTHS[eco.month] || '—') + (eco.cold
+        ? (eco.airT < 0 || eco.climate.swe > 5 ? ' · frozen' : eco.isDry ? ' · dry' : eco.isWet ? ' · growing' : ' · dormant')
+        : (eco.isWet ? ' · wet' : eco.isDry ? ' · dry' : ''));
+    this.updateMonths(state, eco);
     el('rain').innerHTML = Math.round(this.site.monthlyRain[eco.month || 0]) + '<i>mm</i>';
     el('runoff').innerHTML = (eco.hydro
       ? (eco.hydro.runoff.reduce((a, v, i) => i % 7 ? a : a + v, 0) * 7 / eco.hydro.runoff.length)
@@ -253,7 +502,7 @@ export class HUD {
     this.meter('cover', s.cover, Math.round(s.cover * 100) + '%');
     this.meter('moist', s.moist, Math.round(s.moist * 100) + '%');
     this.meter('soil', s.soil / 1.2, s.soil.toFixed(2) + ' m');
-    this.meter('bio', s.bio, Math.round(s.bio * 100));
+    this.meter('bio', s.bio ?? 0, Math.round((s.bio ?? 0) * 100));
 
     el('stateName').textContent = s.state;
     el('stateNote').textContent = s.note;
@@ -299,8 +548,25 @@ export class HUD {
         ? `${(est.mean * 100).toFixed(1)}% ±${(est.ci * 100).toFixed(1)}` : '—';
       el('credibility').textContent = Math.round(survey.credibility * 100) + '%';
     }
+    // Land use: how much of it is still acting on the site, and what it took.
+    const prBar = el('prBar');
+    if (prBar) {
+      const left = 1 - clamp(s.pressureRelief || 0, 0, 1);
+      prBar.style.width = (left * 100).toFixed(0) + '%';
+      el('prRelief').textContent = (s.pressureRelief || 0) > 0.02
+        ? `Agreements hold ${Math.round(s.pressureRelief * 100)}% off`
+        : 'No agreement in place';
+      el('prRelief').classList.toggle('good', (s.pressureRelief || 0) > 0.02);
+      const taken = eco.pressure?.removedTrees || 0;
+      el('prTaken').textContent = taken ? `${taken} trees taken this year` : '';
+    }
+
     if (shadow) {
       const u = shadow.stats;
+      const top = Math.max(s.cover, u.cover, 0.05);
+      const bt = el('cfBarT'), bu = el('cfBarU');
+      if (bt) bt.style.width = (s.cover / top * 100).toFixed(0) + '%';
+      if (bu) bu.style.width = (u.cover / top * 100).toFixed(0) + '%';
       el('cfTreated').textContent = (s.cover * 100).toFixed(1) + '%';
       el('cfUntreated').textContent = (u.cover * 100).toFixed(1) + '%';
       const delta = (s.cover - u.cover) * 100;

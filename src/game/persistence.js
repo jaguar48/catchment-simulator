@@ -49,9 +49,10 @@ export function saveGame(biome, state, fields, eco, analysis, survey) {
 
   const payload = {
     v: 1,
-    biome: biome.id,
+    biome: biome.runId||biome.atlasId||biome.id, surveyedSurface:!!biome.surveyedSurface, randomState:fields.randomState,
     saved: new Date().toISOString(),
-    state: { t: state.t, year: state.year, funds: state.funds },
+    state: { t: state.t, year: state.year, funds: state.funds,
+             water: state.water, seed: state.seed, labour: state.labour },
     fields: {
       h: f32b64(fields.h),                       // full precision: the player's edits
       soil: b64(q8(fields.soil, 1.8)),
@@ -61,6 +62,20 @@ export function saveGame(biome, state, fields, eco, analysis, survey) {
       water: b64(q8(fields.water, 3)),
       salt: b64(q8(fields.salt, 1)),
       fenced: b64(fields.fenced),
+      rewet: b64(q8(fields.rewet, 1)),
+      guard: b64(q8(fields.guard, 1)),
+      park: b64(q8(fields.park, 1)),
+    },
+    // the climate and what is living on it: the scenario, the snowpack, the
+    // frozen ground, and an insect population mid-outbreak
+    climate: {
+      scenario: eco.climate?.scenario?.id,
+      swe: eco.climate?.swe ?? 0,
+      groundT: eco.permafrost ? f32b64(eco.permafrost.groundT) : null,
+      pestM: eco.pressure?.pestM ?? null, pestE: eco.pressure?.pestE ?? null,
+      host0: eco.pressure?.host0 ?? null,
+      agreement: eco.pressure?.agreement ?? 0,
+      anyRewet: !!eco.anyRewet, herdShare: eco.herdShare ?? 0,
     },
     plants: {
       cover, seed,
@@ -88,16 +103,16 @@ export function saveGame(biome, state, fields, eco, analysis, survey) {
   };
 
   try {
-    localStorage.setItem(KEY, JSON.stringify(payload));
-    return { ok: true, bytes: JSON.stringify(payload).length };
+    localStorage.setItem(biome.atlasId?KEY+".atlas":KEY, JSON.stringify(payload));
+    return { ok: true, bytes: JSON.stringify(payload).length, payload };
   } catch (err) {
-    return { ok: false, error: err.message };
+    return { ok: false, error: err.message, payload };
   }
 }
 
 export function hasSave(biomeId) {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(biomeId?.match(/^[A-Z0-9]{3}-[0-9]+(-wide)?$/)?KEY+".atlas":KEY);
     if (!raw) return null;
     const p = JSON.parse(raw);
     return (!biomeId || p.biome === biomeId) ? p : null;
@@ -116,7 +131,22 @@ export function loadGame(payload, state, fields, eco, analysis, survey, speciesB
   dq8(unb64(payload.fields.water), 3, fields.water);
   dq8(unb64(payload.fields.salt), 1, fields.salt);
   fields.fenced.set(unb64(payload.fields.fenced));
+  if (payload.fields.rewet) dq8(unb64(payload.fields.rewet), 1, fields.rewet);
+  if (payload.fields.guard) dq8(unb64(payload.fields.guard), 1, fields.guard);
+  if (payload.fields.park) dq8(unb64(payload.fields.park), 1, fields.park);
   fields.computeFlow();
+  const c = payload.climate;
+  if (c) {
+    if (eco.climate) eco.climate.swe = c.swe ?? eco.climate.swe;
+    if (c.groundT && eco.permafrost) eco.permafrost.groundT.set(b64f32(c.groundT, n));
+    if (eco.pressure) {
+      if (c.pestM != null) eco.pressure.pestM = c.pestM;
+      if (c.pestE != null) eco.pressure.pestE = c.pestE;
+      eco.pressure.agreement = c.agreement ?? eco.pressure.agreement;
+    }
+    eco.anyRewet = !!c.anyRewet;
+    eco.herdShare = c.herdShare ?? 0;
+  }
 
   dq8(unb64(payload.plants.crust), 1, P.crust);
   dq8(unb64(payload.plants.nitrogen), 1, P.nitrogen);
@@ -153,5 +183,6 @@ export function loadGame(payload, state, fields, eco, analysis, survey, speciesB
   state.t = payload.state.t;
   state.year = payload.state.year;
   state.funds = payload.state.funds;
+  for (const k of ['water', 'seed', 'labour']) if (payload.state[k] != null) state[k] = payload.state[k];
   return true;
 }

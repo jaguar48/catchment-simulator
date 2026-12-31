@@ -69,6 +69,8 @@ export class PerimeterTool {
     if (moved > 6 || !quick || !this.enabled || this.rig.walking) return;
     const p = this.pick(ev);
     if (!p) return;
+    if(this.inspect){this.inspect(p);return;}
+    if(this.viewOnly)return;
     if (this.closed) this.clear();
     if (this.pts.length > 2 && p.distanceTo(this.pts[0]) < this.F.SIZE * 0.025) { this.close(); return; }
     if (this.pts.length >= 60) return;
@@ -236,6 +238,7 @@ export class PerimeterTool {
 
   // treated ground stays marked, so the valley records what you did to it
   markZone(pts, tool, eco) {
+    const start=this.zones.children.length;
     if (eco) this.buildWorks(pts, tool, eco);
     const F = this.F, dense = [];
     for (let i = 0; i < pts.length; i++) {
@@ -251,7 +254,7 @@ export class PerimeterTool {
     const geo = new THREE.BufferGeometry().setFromPoints(dense);
     this.zones.add(new THREE.Line(geo, new THREE.LineBasicMaterial({
       color: ZONE_COLOR[tool] || 0xffffff, transparent: true, opacity: 0.7 })));
-    this.retireOldZones();
+
 
     if (tool === 'fence') {
       const count = Math.min(dense.length, 300);
@@ -268,6 +271,17 @@ export class PerimeterTool {
       }
       fm.count = k;
       this.zones.add(fm);
+    }
+    // A line, any earthworks and the shared fence posts retire together.
+    this.history ??= [];
+    this.history.push(this.zones.children.slice(start));
+    while(this.history.length>this.MAX_ZONES){
+      for(const mesh of this.history.shift()){
+        this.zones.remove(mesh);
+        if(mesh.isInstancedMesh)mesh.dispose();
+        if(mesh.geometry!==this.fenceGeo)mesh.geometry.dispose();
+        if(mesh.material!==this.fenceMat)mesh.material.dispose();
+      }
     }
   }
 }

@@ -126,6 +126,7 @@ def write_layer(outdir, name, albedo, height, rough, strength=2.4):
     os.makedirs(outdir, exist_ok=True)
     save(f'{outdir}/{name}_diff.jpg', albedo)
     save(f'{outdir}/{name}_nor.png', normal_from_height(height, strength))
+    rough = np.broadcast_to(np.asarray(rough, dtype=float), height.shape)   # a constant is allowed
     save(f'{outdir}/{name}_rough.jpg', (np.clip(rough, 0, 1) * 255).astype(np.uint8))
     save(f'{outdir}/{name}_ao.jpg', ao_from_height(height))
     print('  ', name)
@@ -256,9 +257,181 @@ def rainforest(out):
     write_layer(out, 'leaflitter', albedo, height, rough, 2.4)
 
 
+# ════════════════════════════════════════════════════════════════════════════
+#  RUSSIA
+# ════════════════════════════════════════════════════════════════════════════
+
+def stones_layer(out, name, base, seed, count=1300, rmin=0.0025, rmax=0.009, speck=(0.35, 0.33, 0.30)):
+    stones = pebbles(SIZE, count, seed, rmin, rmax)
+    matrix = fbm(SIZE, seed + 3, 4, 1.9)
+    height = np.clip(stones * 0.85 + matrix * 0.3, 0, 1)
+    albedo = colorise(height, base, 0.2, fbm(SIZE, seed + 7, 3, 1.8),
+                      speckle=(stones > 0.55) * 0.4, speckle_color=list(speck))
+    write_layer(out, name, albedo, height, 0.7 + 0.25 * (1 - stones), 3.4)
+
+
+def litter_layer(out, name, base, seed, count=2000, speck=(0.4, 0.33, 0.2), r=(0.004, 0.012)):
+    leaves = clumps(SIZE, count, seed, r[0], r[1])
+    height = np.clip(leaves * 0.8 + fbm(SIZE, seed + 2, 5, 1.6) * 0.3, 0, 1)
+    albedo = colorise(height, base, 0.3, fbm(SIZE, seed + 5, 4, 1.6),
+                      speckle=(leaves > 0.62) * 0.45, speckle_color=list(speck))
+    write_layer(out, name, albedo, height, 0.9 - 0.08 * leaves, 2.4)
+
+
+def steppe(out):
+    print('steppe')
+    # pale chestnut sand with a little shell and gravel
+    grain = fbm(SIZE, 201, 5, 1.6)
+    xs = np.mgrid[0:SIZE, 0:SIZE][1] / SIZE
+    zs = np.mgrid[0:SIZE, 0:SIZE][0] / SIZE
+    ripples = 0.5 + 0.5 * np.sin((xs * 0.8 + zs * 0.45) * 22 * np.pi + fbm(SIZE, 203, 3, 2.4) * 6)
+    height = np.clip(grain * 0.45 + ripples * 0.35, 0, 1)
+    albedo = colorise(height, [0.80, 0.71, 0.55], 0.12, fbm(SIZE, 205, 3, 2.0))
+    write_layer(out, 'sand', albedo, height, 0.92 + 0.06 * grain, 2.0)
+    # trampled, compacted sheep track surface
+    cracks = voronoi_cracks(SIZE, 300, 207, width=0.007)
+    height = np.clip(fbm(SIZE, 209, 4, 2.0) * 0.45 + 0.3 - cracks * 0.6, 0, 1)
+    albedo = colorise(height, [0.68, 0.60, 0.48], 0.12, fbm(SIZE, 211, 3, 2.0),
+                      speckle=cracks * 0.4, speckle_color=[0.42, 0.36, 0.28])
+    write_layer(out, 'crust', albedo, height, 0.76 + 0.15 * height, 2.4)
+    stones_layer(out, 'gravel', [0.56, 0.50, 0.42], 213)
+    # feather grass and wormwood: grey-green and straw
+    litter_layer(out, 'grass', [0.60, 0.60, 0.40], 215, 1800, speck=(0.55, 0.56, 0.50))
+
+
+def chernozem(out):
+    print('chernozem')
+    soil = fbm(SIZE, 301, 5, 1.8)
+    crumbs = pebbles(SIZE, 2400, 303, 0.002, 0.006)
+    rows = 0.5 + 0.5 * np.sin(np.mgrid[0:SIZE, 0:SIZE][0] / SIZE * 24 * np.pi)
+    height = np.clip(soil * 0.45 + crumbs * 0.4 + rows * 0.25, 0, 1)
+    albedo = colorise(height, [0.25, 0.20, 0.16], 0.18, fbm(SIZE, 305, 4, 1.7))
+    write_layer(out, 'soil', albedo, height, 0.86 + 0.1 * soil, 2.8)
+    # dry, cracked surface after a hot summer
+    cracks = voronoi_cracks(SIZE, 260, 307, width=0.008)
+    height = np.clip(fbm(SIZE, 309, 4, 2.0) * 0.4 + 0.3 - cracks * 0.8, 0, 1)
+    albedo = colorise(height, [0.36, 0.30, 0.24], 0.14, fbm(SIZE, 311, 3, 2.0),
+                      speckle=cracks * 0.5, speckle_color=[0.16, 0.13, 0.10])
+    write_layer(out, 'cracked', albedo, height, 0.74 + 0.15 * height, 2.6)
+    stones_layer(out, 'loess', [0.55, 0.47, 0.36], 313, 600)
+    litter_layer(out, 'sward', [0.38, 0.46, 0.20], 315, 2400, speck=(0.55, 0.52, 0.28))
+
+
+def peat(out):
+    print('peat')
+    fibres = fbm(SIZE, 401, 5, 1.5)
+    height = np.clip(fibres * 0.8 + pebbles(SIZE, 600, 403, 0.002, 0.006) * 0.2, 0, 1)
+    albedo = colorise(height, [0.32, 0.24, 0.18], 0.2, fbm(SIZE, 405, 4, 1.7))
+    write_layer(out, 'peat', albedo, height, 0.8 + 0.12 * fibres, 2.2)
+    # burnt peat: black, ashy, cracked
+    cracks = voronoi_cracks(SIZE, 220, 407, width=0.01)
+    ash = fbm(SIZE, 409, 4, 2.0)
+    height = np.clip(ash * 0.5 + 0.25 - cracks * 0.5, 0, 1)
+    albedo = colorise(height, [0.17, 0.15, 0.14], 0.25, fbm(SIZE, 411, 3, 2.0),
+                      speckle=(ash > 0.7) * 0.5, speckle_color=[0.52, 0.50, 0.47])
+    write_layer(out, 'burnt', albedo, height, 0.85, 2.4)
+    stones_layer(out, 'sand', [0.62, 0.56, 0.46], 413, 900)
+    # sphagnum hummocks: bright yellow-green and red
+    moss = clumps(SIZE, 3000, 415, 0.003, 0.009)
+    height = np.clip(moss * 0.8 + fbm(SIZE, 417, 5, 1.6) * 0.3, 0, 1)
+    albedo = colorise(height, [0.46, 0.52, 0.22], 0.3, fbm(SIZE, 419, 4, 1.6),
+                      speckle=(moss > 0.7) * 0.35, speckle_color=[0.55, 0.28, 0.20])
+    write_layer(out, 'moss', albedo, height, 0.9, 2.2)
+
+
+def colchic(out):
+    print('colchic')
+    soil = fbm(SIZE, 501, 5, 1.8)
+    roots = voronoi_cracks(SIZE, 150, 503, width=0.012)
+    height = np.clip(soil * 0.75 + roots * 0.3, 0, 1)
+    albedo = colorise(height, [0.40, 0.31, 0.22], 0.2, fbm(SIZE, 505, 4, 1.7))
+    write_layer(out, 'soil', albedo, height, 0.84 + 0.12 * soil, 2.6)
+    ruts = 0.5 + 0.5 * np.sin(np.mgrid[0:SIZE, 0:SIZE][0] / SIZE * 6 * np.pi)
+    height = np.clip(fbm(SIZE, 507, 4, 2.2) * 0.35 + ruts * 0.25, 0, 1)
+    albedo = colorise(height, [0.46, 0.38, 0.29], 0.14, fbm(SIZE, 509, 3, 2.0))
+    write_layer(out, 'path', albedo, height, 0.7 + 0.2 * height, 2.2)
+    stones_layer(out, 'flysch', [0.52, 0.50, 0.46], 511, 700, 0.004, 0.014)
+    litter_layer(out, 'litter', [0.34, 0.30, 0.16], 513, 2800, speck=(0.24, 0.36, 0.16))
+
+
+def alpine(out):
+    print('alpine')
+    stones_layer(out, 'till', [0.66, 0.64, 0.60], 601, 2200, 0.002, 0.008)
+    # meltwater silt on the forefield
+    silt = fbm(SIZE, 603, 5, 2.2)
+    rills = voronoi_cracks(SIZE, 140, 605, width=0.01)
+    height = np.clip(silt * 0.6 - rills * 0.3 + 0.2, 0, 1)
+    albedo = colorise(height, [0.60, 0.58, 0.54], 0.12, fbm(SIZE, 607, 3, 2.0),
+                      speckle=rills * 0.3, speckle_color=[0.42, 0.42, 0.40])
+    write_layer(out, 'silt', albedo, height, 0.72, 2.2)
+    stones_layer(out, 'scree', [0.60, 0.58, 0.56], 609, 900, 0.006, 0.02, speck=(0.45, 0.43, 0.41))
+    litter_layer(out, 'turf', [0.40, 0.48, 0.24], 611, 3000, speck=(0.62, 0.58, 0.30), r=(0.003, 0.009))
+
+
+def taiga(out):
+    print('taiga')
+    # needle litter over podzol
+    needles = fbm(SIZE, 701, 5, 1.4)
+    cones = pebbles(SIZE, 260, 703, 0.004, 0.009)
+    height = np.clip(needles * 0.7 + cones * 0.4, 0, 1)
+    albedo = colorise(height, [0.42, 0.32, 0.22], 0.2, fbm(SIZE, 705, 4, 1.7),
+                      speckle=(cones > 0.5) * 0.4, speckle_color=[0.30, 0.22, 0.14])
+    write_layer(out, 'needles', albedo, height, 0.88, 2.4)
+    # the bleached sand of a podzol, where litter has burnt off
+    grain = fbm(SIZE, 707, 5, 1.7)
+    height = np.clip(grain * 0.6, 0, 1)
+    albedo = colorise(height, [0.66, 0.62, 0.56], 0.1, fbm(SIZE, 709, 3, 2.0))
+    write_layer(out, 'podzol', albedo, height, 0.86, 2.0)
+    stones_layer(out, 'rock', [0.46, 0.45, 0.42], 711, 500, 0.006, 0.02, speck=(0.36, 0.40, 0.28))
+    litter_layer(out, 'moss', [0.30, 0.40, 0.18], 713, 3200, speck=(0.36, 0.30, 0.22), r=(0.003, 0.01))
+
+
+def tundra(out):
+    print('tundra')
+    # wet organic silt
+    silt = fbm(SIZE, 801, 5, 2.0)
+    height = np.clip(silt * 0.7, 0, 1)
+    albedo = colorise(height, [0.38, 0.33, 0.26], 0.18, fbm(SIZE, 803, 3, 2.0))
+    write_layer(out, 'silt', albedo, height, 0.7, 2.2)
+    # frost polygons: cracked, raised rims
+    polys = voronoi_cracks(SIZE, 40, 805, width=0.02)
+    height = np.clip(fbm(SIZE, 807, 4, 2.0) * 0.4 + polys * 0.5, 0, 1)
+    albedo = colorise(height, [0.46, 0.42, 0.34], 0.15, fbm(SIZE, 809, 3, 2.0),
+                      speckle=polys * 0.3, speckle_color=[0.30, 0.34, 0.22])
+    write_layer(out, 'polygons', albedo, height, 0.8, 2.6)
+    stones_layer(out, 'gravel', [0.52, 0.50, 0.46], 811, 1100)
+    # tussock and moss
+    tus = clumps(SIZE, 900, 813, 0.008, 0.02)
+    height = np.clip(tus * 0.8 + fbm(SIZE, 815, 5, 1.6) * 0.3, 0, 1)
+    albedo = colorise(height, [0.46, 0.46, 0.26], 0.3, fbm(SIZE, 817, 4, 1.6),
+                      speckle=(tus > 0.6) * 0.4, speckle_color=[0.60, 0.52, 0.32])
+    write_layer(out, 'tussock', albedo, height, 0.9, 2.4)
+
+
+def kola(out):
+    print('kola')
+    # eroded barren: exposed till with slag-dark grit
+    grit = pebbles(SIZE, 2600, 901, 0.0018, 0.006)
+    height = np.clip(grit * 0.6 + fbm(SIZE, 903, 4, 1.9) * 0.35, 0, 1)
+    albedo = colorise(height, [0.42, 0.39, 0.36], 0.18, fbm(SIZE, 905, 3, 1.8),
+                      speckle=(grit > 0.55) * 0.45, speckle_color=[0.22, 0.20, 0.19])
+    write_layer(out, 'barren', albedo, height, 0.78, 3.0)
+    # crusted, rust-stained surface
+    cracks = voronoi_cracks(SIZE, 340, 907, width=0.007)
+    height = np.clip(fbm(SIZE, 909, 4, 2.0) * 0.4 + 0.3 - cracks * 0.7, 0, 1)
+    albedo = colorise(height, [0.50, 0.40, 0.32], 0.16, fbm(SIZE, 911, 3, 2.0),
+                      speckle=cracks * 0.4, speckle_color=[0.30, 0.22, 0.17])
+    write_layer(out, 'crust', albedo, height, 0.76, 2.4)
+    stones_layer(out, 'granite', [0.55, 0.52, 0.50], 913, 600, 0.006, 0.022, speck=(0.66, 0.60, 0.56))
+    # crowberry, lichen and grass
+    litter_layer(out, 'heath', [0.34, 0.38, 0.22], 915, 2800, speck=(0.70, 0.70, 0.60), r=(0.003, 0.01))
+
+
 if __name__ == '__main__':
     root = os.path.join(os.path.dirname(__file__), '..', 'public', 'materials')
     sahel(os.path.join(root, 'sahel'))
     delta(os.path.join(root, 'delta'))
     rainforest(os.path.join(root, 'rainforest'))
+    for fn in (steppe, chernozem, peat, colchic, alpine, taiga, tundra, kola):
+        fn(os.path.join(root, fn.__name__))
     print('done ->', os.path.normpath(root))

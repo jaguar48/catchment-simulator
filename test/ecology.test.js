@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { testWorld, runYears, setUniform, fieldMean } from './helpers.js';
-import { applyTreatment } from '../src/game/treatments.js';
+import { applyTreatment, TREATMENTS } from '../src/game/treatments.js';
 
 test('traits decide who wins: drought tolerance under a dry regime', () => {
   const { fields, plants } = testWorld('sahel', 40);
@@ -171,6 +171,8 @@ test('every treatment on every site reports a measurable change', () => {
   for (const [id, cfg] of Object.entries(setups)) {
     const { fields, plants, eco, species, biome } = testWorld(id, 40, { size: 600 });
     for (const tool of biome.treatments) {
+      // a whole-site social action has no ground to change; tested below
+      if (TREATMENTS[tool]?.social) continue;
       const w = testWorld(id, 40, { size: 600 });
       setUniform(w.fields, w.plants, { moist: cfg.moist, soil: cfg.soil, crust: cfg.crust });
       for (const s of w.plants.herbs) w.plants.cover.get(s.id).fill(cfg.cover / w.plants.herbs.length);
@@ -235,4 +237,37 @@ test('a chosen but unsuited species is refused too, not forced through', () => {
   const res = applyTreatment('plant', pts, fields, eco, species, 'faidherbia');
   assert.equal(plants.trees.length, 0, 'a chosen species overrode the suitability gate');
   assert.ok(res.refused > 0);
+});
+
+
+test('an agreement lifts land-use pressure site-wide, and lapses unless renewed', () => {
+  const { eco } = testWorld('sahel', 40);
+  const before = eco.pressure.intensityNow(1);
+  eco.pressure.negotiate(1);
+  const after = eco.pressure.intensityNow(1);
+  assert.ok(after < before * 0.85, `pressure barely moved: ${before} → ${after}`);
+  // an agreement nobody believes in (consent collapsed) is not kept
+  assert.ok(eco.pressure.intensityNow(0.1) > after, 'agreement held with no consent behind it');
+  const held = eco.pressure.agreement;
+  runYears(eco, 3);
+  assert.ok(eco.pressure.agreement < held, 'agreement did not lapse without renewal');
+});
+
+test('land use keeps an untreated site degraded rather than letting it heal', () => {
+  // The counterfactual is "carry on as now", not "everyone leaves". Without
+  // the pressure model, untreated sites greened themselves.
+  const { eco } = testWorld('sahel', 40);
+  const trees0 = eco.plants.trees.filter(t => t.size > 0.5).length;
+  runYears(eco, 6);
+  const trees1 = eco.plants.trees.filter(t => t.size > 0.5).length;
+  assert.ok(trees1 <= trees0, `mature trees rose from ${trees0} to ${trees1} with nobody doing anything`);
+});
+
+test('the seed mix and nursery stock are native', () => {
+  const { fields, plants, eco, species } = testWorld('delta', 40);
+  const inv = species.filter(s => s.invasive && s.form === 'grass');
+  for (const s of plants.herbs) plants.seed.get(s.id).fill(0);
+  const pts = [{ x: -40, z: -40 }, { x: 40, z: -40 }, { x: 40, z: 40 }, { x: -40, z: 40 }];
+  applyTreatment('seed', pts, fields, eco, species);
+  for (const s of inv) assert.equal(fieldMean(plants.seed.get(s.id)), 0, `${s.id} was sown`);
 });

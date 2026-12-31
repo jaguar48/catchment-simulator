@@ -7,7 +7,7 @@
 //  drought.
 // ════════════════════════════════════════════════════════════════════════════
 
-import { TREATMENTS, applyTreatment, zoneStats } from './treatments.js';
+import { scaleCost, TREATMENTS, applyTreatment, zoneStats } from './treatments.js';
 
 export class Demo {
   constructor(biome, fields, eco, species, deps) {
@@ -24,6 +24,7 @@ export class Demo {
 
   // The order a restoration is actually sequenced in, per site
   buildPlan() {
+    if (this.biome.demoPlan) return this.biome.demoPlan;
     if (this.biome.id === 'delta') return ['clear', 'propagule', 'channel', 'clear', 'propagule', 'fence'];
     if (this.biome.id === 'rainforest') return ['weed', 'plant', 'firebreak', 'weed', 'plant', 'seed'];
     return ['rip', 'seed', 'fence', 'bund', 'rip', 'seed', 'fence', 'plant', 'pond'];
@@ -53,6 +54,13 @@ export class Demo {
         return inv;
       }
       if (tool === 'firebreak') return this.eco.fire.fuel[i];
+      if (tool === 'lime') return F.salt[i] * (1 - P.total[i]);
+      if (tool === 'rewet') return (1 - F.moist[i]) * (F.rewet[i] ? 0 : 1);
+      if (tool === 'herd') return (F.park[i] ? 0 : 1) * (0.3 + P.total[i]);
+      if (tool === 'protect') {
+        // where the host trees stand thickest
+        return F.shade[i] * (F.guard[i] > 0.3 ? 0 : 1);
+      }
       return Math.random();
     };
 
@@ -85,7 +93,9 @@ export class Demo {
 
     const pts = this.pickBlock(tool);
     const hectares = 1.2;
-    const cost = Math.round(TREATMENTS[tool].rate * hectares);
+    // the same per-hectare price the player pays (there is no `rate` field;
+    // reading one made the demo's cost NaN, and then the budget NaN)
+    const cost = scaleCost(tool, hectares).funds || 0;
     if (cost > this.d.state.funds) {
       this.d.hud.log('Demonstration is out of funds, and waits for the next payment.', 'bad');
       this.cool = 9;

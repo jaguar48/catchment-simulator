@@ -31,10 +31,10 @@ function makeSampler(dem) {
     const v = (z + half) / sizeMetres;
 
     // grid space, clamped so pins near the edge do not read out of bounds
-    const gx = Math.min(width - 1.001, Math.max(0, u * (width - 1)));
-    const gz = Math.min(height - 1.001, Math.max(0, v * (height - 1)));
+    const gx = Math.min(width - 1, Math.max(0, u * (width - 1)));
+    const gz = Math.min(height - 1, Math.max(0, v * (height - 1)));
 
-    const x0 = Math.floor(gx), z0 = Math.floor(gz);
+    const x0 = Math.min(width - 2, Math.floor(gx)), z0 = Math.min(height - 2, Math.floor(gz));
     const x1 = x0 + 1, z1 = z0 + 1;
     const fx = gx - x0, fz = gz - z0;
 

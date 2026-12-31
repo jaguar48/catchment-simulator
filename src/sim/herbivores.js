@@ -28,6 +28,13 @@ export class Grazing {
     this.herds = [];
     this.households = [];
     this.consent = 1;         // social licence, 0-1
+    // Reference forage for the consent calculation. Taken from the site's own
+    // first year rather than its first step: at step one the community has not
+    // grown yet, so an initialisation snapshot made every later year look like
+    // a huge improvement and consent became a free pass.
+    this.baselineForage = null;
+    this.forageHigh = 0;
+    this.elapsed = 0;
     this.wildlife = [];
 
     const S = fields.SIZE;
@@ -36,14 +43,20 @@ export class Grazing {
     this.hectares = (S * S) / 10000;
     const totalHead = Math.max(6, Math.round(this.hectares * 0.3));
     const perHerd = Math.max(2, Math.round(totalHead / 6));
+    // Some places are not grazed at all: a peat field, a taiga block, a box
+    // forest. A biome can say so, and the households then keep no stock here.
+    const livestock = plants.biome?.livestock ?? 1;
+    this.noWildlife = plants.biome?.wildlife === false;
     // three pastoralist households working this land before you arrived
     for (let h = 0; h < 3; h++) {
-      const hx = (Math.random() - 0.5) * S * 0.7;
-      const hz = (Math.random() - 0.5) * S * 0.7;
+      const hx = (this.F.random() - 0.5) * S * 0.7;
+      const hz = (this.F.random() - 0.5) * S * 0.7;
       const hh = { id: h, x: hx, z: hz, consent: 1, grievance: 0 };
       this.households.push(hh);
+      if (livestock <= 0) continue;
       for (let k = 0; k < 2; k++) {
-        this.herds.push(this.makeHerd(k === 0 ? 'cattle' : 'goat', hx, hz, hh, perHerd));
+        this.herds.push(this.makeHerd(k === 0 ? 'cattle' : 'goat', hx, hz, hh,
+          Math.max(2, Math.round(perHerd * livestock))));
       }
     }
   }
@@ -52,7 +65,7 @@ export class Grazing {
     const k = KIND[kindId];
     return {
       kindId, kind: k, household,
-      x: x + (Math.random() - 0.5) * 80, z: z + (Math.random() - 0.5) * 80,
+      x: x + (this.F.random() - 0.5) * 80, z: z + (this.F.random() - 0.5) * 80,
       homeX: x, homeZ: z, head: head ?? (kindId === 'goat' ? 12 : 8),
       condition: 0.7, vx: 0, vz: 0,
     };
@@ -72,11 +85,11 @@ export class Grazing {
 
     // wild ungulates arrive as the range recovers, and leave when it fails
     const st = P.ecosystemState();
-    const wildTarget = Math.floor(clamp((st.cover - 0.12) * 22, 0, 1) * 9);
+    const wildTarget = this.noWildlife ? 0 : Math.floor(clamp((st.cover - 0.12) * 22, 0, 1) * 9);
     while (this.wildlife.length < wildTarget) {
       const kind = this.wildlife.length % 2 ? 'oryx' : 'gazelle';
-      this.wildlife.push(this.makeHerd(kind, (Math.random() - 0.5) * S * 0.8,
-        (Math.random() - 0.5) * S * 0.8, null, Math.max(3, Math.round(this.hectares * 0.02))));
+      this.wildlife.push(this.makeHerd(kind, (this.F.random() - 0.5) * S * 0.8,
+        (this.F.random() - 0.5) * S * 0.8, null, Math.max(3, Math.round(this.hectares * 0.02))));
     }
     while (this.wildlife.length > wildTarget) this.wildlife.pop();
 
@@ -84,8 +97,8 @@ export class Grazing {
       // walk uphill on the forage gradient, inside the home range
       let bestX = herd.x, bestZ = herd.z, best = -1;
       for (let a = 0; a < 7; a++) {
-        const ang = Math.random() * Math.PI * 2;
-        const d = 12 + Math.random() * 46;
+        const ang = this.F.random() * Math.PI * 2;
+        const d = 12 + this.F.random() * 46;
         const nx = clamp(herd.x + Math.cos(ang) * d, -S / 2 + 10, S / 2 - 10);
         const nz = clamp(herd.z + Math.sin(ang) * d, -S / 2 + 10, S / 2 - 10);
         if (Math.hypot(nx - herd.homeX, nz - herd.homeZ) > herd.kind.range) continue;
@@ -161,11 +174,60 @@ export class Grazing {
 
     const meanCondition = this.herds.reduce((a, h) => a + h.condition, 0) /
                           Math.max(1, this.herds.length);
-    const pressure = this.fencedShare * 2.2 + (1 - meanCondition) * 0.8;
+
+    // Consent has to follow something the player can actually change. Herd
+    // condition on an overstocked range is pinned near zero by the stocking
+    // rate, and there is no destocking tool, so driving consent from condition
+    // alone made this objective impossible under every strategy — including
+    // doing nothing, which still lost all consent within seven years and then
+    // had herders cutting exclosures the player had never been able to keep.
+    // What pastoralists actually respond to is the forage on the ground still
+    // open to them: restore the unfenced range and the exclosures are tolerated,
+    // fence the range and leave the rest bare and they are not.
+    let openForage = 0, openCells = 0;
+    for (let i = 0; i < F.fenced.length; i++) {
+      if (F.fenced[i]) continue;
+      openCells++;
+      for (const s of P.herbs) openForage += P.cover.get(s.id)[i] * s.palatability;
+    }
+    openForage = openCells ? openForage / openCells : 0;
+    this.elapsed += yearFrac;
+    // Compare like with like: one year's wet-season peak against the
+    // reference year's peak. Comparing the forage on the ground today with a
+    // wet-season high made every dry season read as a collapse, and under
+    // continuing land use that drained consent to nothing on dry sites
+    // whatever the player did. The reference is the SECOND year's peak, by
+    // which time the range has settled to what the present use sustains.
+    if (openForage > (this.yearHigh || 0)) this.yearHigh = openForage;
+    if (Math.floor(this.elapsed) !== (this.lastWhole ?? 0)) {
+      this.lastWhole = Math.floor(this.elapsed);
+      this.lastHigh = this.yearHigh;
+      this.yearHigh = 0;
+      if (this.baselineForage == null && this.elapsed >= 2) {
+        this.baselineForage = Math.max(0.004, this.lastHigh);
+      }
+    }
+    const forageGain = this.baselineForage == null
+      ? 1 : clamp((this.lastHigh ?? this.baselineForage) / this.baselineForage, 0, 3);
+
+    // Calibrated so an untouched range is neutral (forageGain 1 gives exactly
+    // the 0.55 break-even below): consent then holds steady if the player does
+    // nothing, falls if they fence without restoring the open range, and is
+    // earned back by doubling forage outside the exclosures — which buys about
+    // a quarter of the range fenced indefinitely.
+    // How much of people's stake in this land is forage. On a rangeland it is
+    // all of it; in a peat swamp or a logged forest the grievance is about
+    // access and income, and grass is a small part. forageWeight is set per
+    // site from its land use (see Ecology), defaulting to a pure rangeland.
+    const w = this.forageWeight ?? 1;
+    const foragePart = 0.55 + (clamp(1.1 - forageGain * 0.55, 0, 1.1) - 0.55) * w;
+    const pressure = this.fencedShare * 2.2 * (this.plants.biome?.fenceConsent ?? 1) + foragePart;
     this.consent = clamp(this.consent + (0.55 - pressure) * yearFrac * 0.5, 0, 1);
+    this.forageGain = forageGain;
+    this.meanCondition = meanCondition;
 
     this.breaches = 0;
-    if (this.consent < 0.35 && Math.random() < yearFrac * (0.4 - this.consent)) {
+    if (this.consent < 0.35 && this.F.random() < yearFrac * (0.4 - this.consent)) {
       // fences get cut where they hurt most: the best forage inside an exclosure
       let bestI = -1, bestV = 0;
       for (let i = 0; i < F.fenced.length; i += 7) {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp } from '../sim/util.js';
 import { TEX, proceduralSurface, loadOrGenerate } from './textures.js';
 import { MATERIAL_SETS } from '../config/materials.js';
+import { plotAt, cropStage, TRACK } from './fieldPlots.js';
 
 export class TerrainMesh {
   constructor(scene, fields, biome, plants, segments = 240) {
@@ -21,7 +22,7 @@ export class TerrainMesh {
     // world position on all three axes and blended by the surface normal.
     // The layer weights come from the simulation: bare ground, rock and
     // vegetated surface, mixed per vertex.
-    const set = MATERIAL_SETS[biome.id] || MATERIAL_SETS.sahel;
+    const set = MATERIAL_SETS[biome.materials || biome.id] || MATERIAL_SETS.sahel;
     const load = (url, repeat, srgb) => {
       const tex = new THREE.TextureLoader().load(url);
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -42,6 +43,14 @@ export class TerrainMesh {
     const splat = new THREE.BufferAttribute(new Float32Array(this.pos.count * 4), 4);
     this.geo.setAttribute('splat', splat);
     this.splat = splat;
+    // Snow on the ground, 0..1 per vertex: the seasonal pack everywhere, and
+    // permanent ice above a glacier line where the level has one. Set from
+    // the climate each repaint (see setWinter).
+    this.snowAttr = new THREE.BufferAttribute(new Float32Array(this.pos.count), 1);
+    this.geo.setAttribute('snow', this.snowAttr);
+    this.snowCover = 0;
+    this.glacierLine = null;
+    this.month = 6;
 
     // ── analysis overlays ─────────────────────────────────────────────────
     // The simulation's fields are pushed into a data texture so any of them can
@@ -92,12 +101,15 @@ export class TerrainMesh {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = `
         attribute vec4 splat;
+        attribute float snow;
+        varying float vSnow;
         varying vec4 vSplat;
         varying vec3 vWPos;
         varying vec3 vWNorm;
       ` + shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
         vSplat = splat;
+        vSnow = snow;
         vWPos = (modelMatrix * vec4(position, 1.0)).xyz;
         vWNorm = normalize(mat3(modelMatrix) * normal);
       `);
@@ -119,9 +131,22 @@ export class TerrainMesh {
         uniform int uOverlay;
         uniform float uOverlayMix;
         uniform float uWorldSize;
+        varying float vSnow;
         varying vec4 vSplat;
         varying vec3 vWPos;
         varying vec3 vWNorm;
+
+        // value noise for snow drifts: a repeating sine pattern read as wallpaper
+        float hSn(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float vSn(vec2 p) {
+          vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hSn(i), hSn(i + vec2(1.0, 0.0)), u.x), mix(hSn(i + vec2(0.0, 1.0)), hSn(i + vec2(1.0, 1.0)), u.x), u.y);
+        }
+        float fSn(vec2 p) {
+          float a = 0.5, s = 0.0;
+          for (int k = 0; k < 4; k++) { s += a * vSn(p); p = p * 2.03 + vec2(17.1, 9.7); a *= 0.5; }
+          return s;
+        }
 
         // sample a map on all three world axes and blend by the normal, so
         // steep faces are textured as well as flat ground
@@ -162,7 +187,25 @@ export class TerrainMesh {
           + triplanar(uVeg,    uScale.w, vWPos, n) * w4.w;
         // macro variation breaks the tiling at distance
         float macro = 0.88 + 0.24 * sin(vWPos.x * 0.0037) * cos(vWPos.z * 0.0041);
-        diffuseColor.rgb *= surface * 2.0 * macro;
+        float variation=fSn(vWPos.xz*.032)*.6+fSn(vWPos.xz*.19)*.4;
+        vec3 grit=texture2D(uRock,mat2(.8,.6,-.6,.8)*vWPos.xz*.73).rgb;
+        diffuseColor.rgb = pow(max(diffuseColor.rgb,vec3(.001)),vec3(.68)) *
+          surface * macro*(.95+1.32*variation)*clamp(vec3(.81)+grit,.75,1.3);
+        // snow lies on flat ground and slides off steep faces
+        // Thin snow lies in patches and drifts, thick snow covers: the cover
+        // fraction sets a threshold on a drift pattern, so a light fall shows
+        // ground between the drifts instead of a uniform grey veil.
+        // drifts stretched along the wind and warped, so no two look alike
+        vec2 dp = vec2(vWPos.x * 0.011, vWPos.z * 0.024);
+        float drift = clamp((fSn(dp + fSn(dp * 0.5 + 3.7) * 1.6) - 0.22) / 0.56, 0.0, 1.0);
+        float grain = texture2D(uCrust, vWPos.xz * uScale.y * 0.5).r;
+        float sv = clamp(vSnow, 0.0, 1.0);
+        float snowW = smoothstep(1.0 - sv * 1.25, 1.2 - sv * 1.25, drift * 0.85 + grain * 0.15)
+                    * smoothstep(0.42, 0.82, n.y) * step(0.01, sv);
+        snowW = max(snowW, smoothstep(0.85, 1.0, sv) * smoothstep(0.5, 0.85, n.y));
+        // fresh snow is bright; old and shaded snow takes a cool blue cast
+        vec3 snowCol = mix(vec3(0.66, 0.72, 0.82), vec3(0.86, 0.88, 0.91), clamp(drift * 0.8 + n.y * 0.3, 0.0, 1.0));
+        diffuseColor.rgb = mix(diffuseColor.rgb, snowCol * (0.96 + 0.06 * grain), snowW);
 
         if (uOverlay > 0) {
           vec2 duv = vWPos.xz / uWorldSize + 0.5;
@@ -190,6 +233,7 @@ export class TerrainMesh {
           vec4 w4 = max(vSplat, vec4(0.0));
           w4 /= (w4.x + w4.y + w4.z + w4.w + 1e-4);
           roughnessFactor *= dot(uRough, w4);
+          roughnessFactor = mix(roughnessFactor, 0.62, clamp(vSnow, 0.0, 1.0) * 0.8);
         }
       `).replace('#include <normal_fragment_begin>', `
         #include <normal_fragment_begin>
@@ -209,7 +253,7 @@ export class TerrainMesh {
         }
       `);
     };
-    this.mat.customProgramCacheKey = () => 'catchment-splat-v1';
+    this.mat.customProgramCacheKey = () => 'catchment-splat-v2';
     this.mesh = new THREE.Mesh(this.geo, this.mat);
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = true;
@@ -223,6 +267,16 @@ export class TerrainMesh {
     this.cLush  = new THREE.Color(P.lush);
     this.cShade = new THREE.Color(P.shade);
     this.tmp = new THREE.Color();
+    // a ploughed field's crop is not simulated, but it is what the eye sees:
+    // winter wheat green from autumn, gold by July, stubble after harvest
+    if (biome.crop) {
+      this.cCropGreen = new THREE.Color(biome.crop.green);
+      this.cCropGold = new THREE.Color(biome.crop.gold);
+      this.cStubble = new THREE.Color(biome.crop.stubble);
+      this.cropSlope = biome.pressure?.maxSlope ?? 0.25;
+      this.cCrop = new THREE.Color();
+      this.cTrack = new THREE.Color(TRACK);
+    }
 
     this.refreshGeometry();
     this.paint();
@@ -260,19 +314,53 @@ export class TerrainMesh {
       t.multiplyScalar(1 - clamp(wet, 0, 1) * 0.42);
       t.lerp(this.cShade, clamp(wet, 0, 1) * 0.18);
       if (burnt > 0.05) t.multiplyScalar(1 - clamp(burnt / 3.5, 0, 1) * 0.55);
+      // Each field carries its own crop (fieldPlots.js): in winter black
+      // autumn ploughing beside thin green wheat, in summer gold wheat beside
+      // green sunflower, with a dirt track along every field edge. Only the
+      // living part of the crop shows the plant texture; ploughland shows soil.
+      let cropW = 0, cropGreen = 0;
+      if (this.cCropGreen) {
+        const fenced = F.sample(F.fenced, x, z);
+        if (fenced < 0.5 && sl < this.cropSlope) {
+          const p = plotAt(x, z);
+          const [hex, w, green] = cropStage(p.kind, this.month ?? 6);
+          this.cCrop.setHex(hex).multiplyScalar(0.9 + p.vary * 0.2);
+          cropW = w * (1 - clamp(g * 2, 0, 1));
+          t.lerp(this.cCrop, cropW);
+          cropGreen = green * cropW;
+          if (p.edge < 5) {
+            const k = 1 - p.edge / 5;
+            t.lerp(this.cTrack, 0.7 * k * (1 - clamp(g * 2, 0, 1)));
+            cropGreen *= 1 - k;
+          }
+        }
+      }
       this.col.setXYZ(v, t.r, t.g, t.b);
+      const h = F.groundY(x, z);
+      let sn = this.snowCover * (1 - clamp(sh * 0.6, 0, 0.6));
+      if (this.glacierLine !== null) sn = Math.max(sn, clamp((h - this.glacierLine) / 10, 0, 1));
+      this.snowAttr.setX(v, sn);
 
       // Splat weights straight off the simulation: sand sheet, sealed crust,
       // rock and gravel, vegetated surface. Crust appears in patches where the
       // surface is actually sealed, not as a blanket over the whole site.
       const rockW = clamp(sl * 2.6 - 0.3, 0, 1) + clamp(0.1 - so, 0, 1) * 3;
-      const vegW = clamp(g * 1.9 + sh * 1.3, 0, 1);
+      const vegW = clamp(g * 1.9 + sh * 1.3 + cropGreen * 1.2, 0, 1);
       const crustW = clamp((crust - 0.32) * 2.2, 0, 1) * (1 - vegW);
       const groundW = clamp(1.2 - vegW - crustW - rockW * 0.8, 0.08, 1);
       this.splat.setXYZW(v, groundW, crustW, clamp(rockW, 0, 1), vegW);
     }
     this.col.needsUpdate = true;
     this.splat.needsUpdate = true;
+    this.snowAttr.needsUpdate = true;
+  }
+
+  // Called before a repaint with the climate as it stands: seasonal snow,
+  // the permanent-ice line on a glacier site, and the month for the crop.
+  setWinter({ snowCover = 0, glacierLine = null, month = 6 } = {}) {
+    this.snowCover = snowCover;
+    this.glacierLine = glacierLine;
+    this.month = month;
   }
 
   // Push the current field values into the overlay textures

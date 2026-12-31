@@ -31,7 +31,7 @@ export class Analysis {
       crust: stats.crust,
       moist: stats.moist,
       loss: stats.loss,
-      bio: stats.bio,
+      bio: stats.bio, rich:stats.diversity?.rich,effective:stats.diversity?.effective,wild:stats.wild,stock:stats.stock,
       consent: stats.consent,
       cfCover: shadowStats.cover,
       cfLoss: shadowStats.loss,
@@ -98,6 +98,7 @@ export class Analysis {
       ctx.lineWidth = dashed ? 1.4 : 1.8;
       ctx.setLineDash(dashed ? [4, 3] : []);
       this.history.forEach((d, k) => {
+        if(d[key]==null)return;
         const v = Math.max(0, Math.min(1, d[key]));
         k ? ctx.lineTo(x(k), y(v)) : ctx.moveTo(x(k), y(v));
       });
@@ -115,7 +116,7 @@ export class Analysis {
     const delta = (last.cover - last.cfCover) * 100;
     ctx.fillStyle = 'rgba(237,230,214,0.95)';
     ctx.font = '10px "JetBrains Mono", monospace';
-    ctx.fillText(`yr ${last.year}   Δ vs untreated ${delta >= 0 ? '+' : ''}${delta.toFixed(1)} pts`,
+    ctx.fillText(last.cfCover==null?'Reference restarts at load':`yr ${last.year}   Δ vs reference ${delta >= 0 ? '+' : ''}${delta.toFixed(1)} pts`,
                  pad.l + 4, h - 5);
   }
 
@@ -126,11 +127,11 @@ export class Analysis {
       rows.push([r.year, r.x.toFixed(2), r.z.toFixed(2), r.cover.toFixed(4), r.crust.toFixed(4)]);
     rows.push([]);
     rows.push(['year', 'cover', 'canopy', 'crust', 'moisture', 'soil_loss_t_ha',
-               'biodiversity', 'consent', 'counterfactual_cover']);
+               'habitat_score_fraction', 'consent', 'counterfactual_cover','plant_richness','effective_ground_species','wild_grazers','livestock']);
     for (const d of this.history)
       rows.push([d.year, d.cover.toFixed(4), d.canopy.toFixed(4), d.crust.toFixed(4),
                  d.moist.toFixed(4), d.loss.toFixed(3), d.bio.toFixed(4),
-                 d.consent.toFixed(3), d.cfCover.toFixed(4)]);
+                 d.consent.toFixed(3), d.cfCover?.toFixed(4)??'',d.rich,d.effective?.toFixed(3),d.wild,d.stock]);
     const csv = rows.map(r => r.join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const a = document.createElement('a');

@@ -2,30 +2,21 @@ import * as THREE from 'three';
 import { clamp } from '../sim/util.js';
 import { TEX } from './textures.js';
 import { loadModel, InstancedLOD } from './assets.js';
-import { crownRadius, crownCentre } from '../sim/canopy.js';
+import { crownRadius, crownCentre, treeHeight as treeHeightOf } from '../sim/canopy.js';
+
+// Trunk thickness (a scale on the unit trunk, about 0.6 m across at 1) in
+// proportion to how tall the species grows: a 10 m larch or birch is 25 to
+// 35 cm across at the base, a 40 m rainforest emergent a metre or more.
+function trunkWidth(s, size) {
+  const full = Math.min(1.7, Math.max(0.32, (1.6 + s.height) / 24));
+  return full * (0.35 + 0.65 * Math.min(1, size));
+}
+import { bareBroadleafGeometry, bareConiferGeometry, twigCardGeometry, acaciaFrameGeometry, shrubGeometry, grassTuftGeometry, foliageMaterial, FOLIAGE,
+         broadleafCardGeometry, coniferCardGeometry, umbrellaCardGeometry } from './treeShapes.js';
+
 
 const wind = { value: 0 };
-export function setWindTime(t) { wind.value = t; }
-
-function addWind(mat, strength) {
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = wind;
-    sh.uniforms.uWind = { value: strength };
-    sh.vertexShader = 'uniform float uTime;\nuniform float uWind;\n' + sh.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-       #ifdef USE_INSTANCING
-         float ph = instanceMatrix[3][0] * 0.31 + instanceMatrix[3][2] * 0.23;
-       #else
-         float ph = 0.0;
-       #endif
-       float gust = sin(uTime * 1.15 + ph * 0.4) * 0.5 + 0.75;
-       float infl = max(position.y, 0.0);
-       transformed.x += sin(uTime * 2.3 + ph) * uWind * gust * infl;
-       transformed.z += cos(uTime * 1.9 + ph * 1.3) * uWind * 0.55 * infl;`
-    );
-  };
-}
+export function setWindTime(t) { wind.value = t; FOLIAGE.time.value = t; }
 
 // Each species gets its own geometry and instance pool, so you can read the
 // community composition off the ground: tussocks, brooms, thorn trees.
@@ -37,13 +28,11 @@ export class Vegetation {
     this.pools = new Map();
 
     for (const s of plants.herbs) {
-      const geo = s.form === 'shrub'
-        ? new THREE.IcosahedronGeometry(1, 0)
-        : new THREE.ConeGeometry(0.32, 2, 3, 1);
-      if (s.form === 'shrub') geo.translate(0, 0.75, 0); else geo.translate(0, 1, 0);
-      const mat = new THREE.MeshStandardMaterial({ roughness: 1, envMapIntensity: 0.1,
-        flatShading: s.form === 'shrub' });
-      addWind(mat, s.form === 'shrub' ? 0.05 : 0.14);
+      // shrubs are lumpy mounds, grasses are tufts of curving blades
+      const geo = s.form === 'shrub' ? shrubGeometry() : grassTuftGeometry();
+      const mat = s.form === 'shrub'
+        ? foliageMaterial({ wind: 0.05, brighten: 1.35 })
+        : foliageMaterial({ wind: 0.14, textured: false, brighten: 1.1 });
       const max = s.form === 'shrub' ? 9000 : 22000;
       const mesh = new THREE.InstancedMesh(geo, mat, max);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -61,32 +50,78 @@ export class Vegetation {
     const trunk = new THREE.CylinderGeometry(0.13, 0.3, 1, 6);
     trunk.translate(0, 0.5, 0);
     const tm = new THREE.MeshStandardMaterial({
-      color: 0x9a8266, map: TEX.bark, bumpMap: TEX.barkB, bumpScale: 0.4,
+      color: 0x6e6257, map: TEX.bark, bumpMap: TEX.barkB, bumpScale: 0.4,
       roughness: 1, envMapIntensity: 0.12,
     });
     this.trunks = new THREE.InstancedMesh(trunk, tm, this.TREE_MAX);
+    // flat-crowned acacias stand on a forked frame, not a single pole
+    this.frames = new THREE.InstancedMesh(acaciaFrameGeometry(), tm, this.TREE_MAX);
+    this.frames.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.frames.castShadow = true; this.frames.receiveShadow = true; this.frames.frustumCulled = false;
+    this.frames.count = 0;
+    scene.add(this.frames);
 
-    // two crown forms: flat umbrella (acacias) and rounded (balanites)
-    this.crownFlat = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.6),
-      this.crownMat(), this.TREE_MAX);
-    this.crownRound = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(1, 1), this.crownMat(), this.TREE_MAX);
+    // three crown forms, each built as a plant rather than a primitive (see
+    // treeShapes.js): layered umbrella pads for acacias, a dome of leaf
+    // masses for broadleaves, and drooping ragged tiers for spruce and fir
+    // Near crowns are built from leaf cards (cut-out sprigs and needle sprays
+    // round a dense core), which is what makes them read as foliage rather
+    // than as solid lumps; far crowns stay single low-poly forms.
+    this.crownFlat = new THREE.InstancedMesh(umbrellaCardGeometry(), this.crownMat(), this.TREE_MAX);
+    this.crownRound = new THREE.InstancedMesh(broadleafCardGeometry(), this.crownMat(), this.TREE_MAX);
+    // a pine's crown is rounded but made of needle sprays, near and far
+    this.crownPine = new THREE.InstancedMesh(broadleafCardGeometry({ needles: true, cards: 150 }), this.crownMat(), this.TREE_MAX);
+    this.crownFarPine = new THREE.InstancedMesh(broadleafCardGeometry({ needles: true, cards: 28, coreDetail: 0, cardScale: 1.35 }), this.farCardMat(), this.TREE_MAX);
+    for (const m of [this.crownPine, this.crownFarPine]) {
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.castShadow = m === this.crownPine; m.receiveShadow = m === this.crownPine; m.frustumCulled = false;
+      m.count = 0;
+      scene.add(m);
+    }
+    // wider skirts: at the simulation's crown width the spruce read as needles
+    this.crownCone = new THREE.InstancedMesh(coniferCardGeometry({ slim: 1.3 }), this.crownMat(), this.TREE_MAX);
+    // leafless broadleaves in winter: the bare branch skeleton up close, a
+    // grey-purple haze of twigs far off (a snow-capped ball read as a snowball,
+    // and a solid brown one as a boulder)
+    this.crownBare = new THREE.InstancedMesh(bareBroadleafGeometry(), foliageMaterial({ wind: 0.02, cards: true, snowMax: 0.35, brighten: 1.15 }), this.TREE_MAX);
+    const twigMat = foliageMaterial({ wind: 0, cards: true, snow: false, brighten: 1.25 });
+    this.crownFarBare = new THREE.InstancedMesh(twigCardGeometry({ shape: 'round', cards: 30 }), twigMat, this.TREE_MAX);
+    // a leafless larch is a narrow spire of fine branches, near and far
+    this.crownBareCone = new THREE.InstancedMesh(bareConiferGeometry(), this.crownBare.material, this.TREE_MAX);
+    this.crownFarBareCone = new THREE.InstancedMesh(twigCardGeometry({ shape: 'cone', cards: 22 }), twigMat, this.TREE_MAX);
+    for (const m of [this.crownBare, this.crownFarBare, this.crownBareCone, this.crownFarBareCone]) {
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.castShadow = m === this.crownBare || m === this.crownBareCone;
+      m.receiveShadow = m.castShadow;
+      m.frustumCulled = false;
+      m.count = 0;
+      scene.add(m);
+    }
 
     // ── distance tiers ───────────────────────────────────────────────────
     // Beyond a couple of hundred metres a trunk is a pixel wide and a
     // subdivided crown is wasted, so far trees collapse to a single low-poly
     // form. It is the same trick a glTF LOD chain does, without the download.
-    this.crownFar = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(1, 0), this.crownMat(), this.TREE_MAX);
-    this.crownFar.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.crownFar.castShadow = false;
-    this.crownFar.receiveShadow = false;
-    this.crownFar.frustumCulled = false;
-    scene.add(this.crownFar);
+    // far crowns are lighter card clusters: a smooth blob is what gave a
+    // forest seen across the site its game look
+    this.crownFar = new THREE.InstancedMesh(broadleafCardGeometry({ cards: 28, coreDetail: 0, cardScale: 1.35 }), this.farCardMat(), this.TREE_MAX);
+    this.crownFarCone = new THREE.InstancedMesh(coniferCardGeometry({ tiers: 7, perBranch: 1 }), this.farCardMat(), this.TREE_MAX);
+    for (const m of [this.crownFar, this.crownFarCone]) {
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.castShadow = false;
+      m.receiveShadow = false;
+      m.frustumCulled = false;
+      scene.add(m);
+    }
     this.NEAR_TREE = 220;
 
-    for (const m of [this.trunks, this.crownFlat, this.crownRound]) {
+    // winter state, set by the caller each refresh: deciduous crowns go bare
+    // and evergreen ones carry snow
+    this.winter = { bare: 0, snow: 0 };      // both 0..1, eased by the caller
+    this.white = new THREE.Color(0xdfe5ec);
+    this.bark = new THREE.Color(0x5e5348);
+
+    for (const m of [this.trunks, this.crownFlat, this.crownRound, this.crownCone]) {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
       scene.add(m);
@@ -115,10 +150,21 @@ export class Vegetation {
     return loaded;
   }
 
-  crownMat() {
-    const m = new THREE.MeshStandardMaterial({ roughness: 0.98, flatShading: true, envMapIntensity: 0.12 });
-    addWind(m, 0.03);
-    return m;
+  // the far crowns have no leaf texture, which on average darkens a near
+  // crown by about a third: they are drawn darker to match
+  // far off, snow only catches the tops of the crowns
+  farCardMat() {
+    return this._farCardMat ||= foliageMaterial({ wind: 0, cards: true, brighten: 1.12, snowMax: 0.28 });
+  }
+
+  crownMat(textured = true) {
+    // the far tier has no leaf texture and no dark gaps in it, so it is lit
+    // lower to match the near crowns rather than standing out as lime green
+    // far off, snow only catches the tops: a far crown fully whitened turned a
+    // spruce forest into pale grey spikes
+    return textured
+      ? foliageMaterial({ wind: 0.03, cards: true, brighten: 1.12, snowMax: 0.6 })
+      : foliageMaterial({ wind: 0.03, textured: false, brighten: 0.82, snowMax: 0.18 });
   }
 
   rebuildHerbs(camera) {
@@ -142,20 +188,41 @@ export class Vegetation {
           const dist = Math.hypot(x - cx, z - cz);
           if (dist > RANGE && Math.random() > RANGE / dist * 0.35) continue;
         }
+        if(this.detail?.ready && Math.hypot(x-cx,z-cz)<32)continue;
         d.position.set(x, F.groundY(x, z) - 0.12, z);
+        // Snow buries what is shorter than it and leaves the rest standing:
+        // moss and low sedge vanish under 20 cm, while last summer's reed
+        // stems and the tops of the Labrador tea stand up out of it, straw
+        // coloured. (Squashing every plant flat made a winter site look bare
+        // of everything.) Dead grass still lodges a little.
+        const depth = +this.winter.depth || 0;
+        const lodge = 1 - 0.2 * Math.min(1, (+this.winter.bare || 0));
         if (s.form === 'shrub') {
           const sc = s.height * (0.4 + g * 0.7) * (0.7 + Math.random() * 0.5);
-          d.scale.set(sc * 0.8, sc * 0.7, sc * 0.8);
+          const H = sc * 1.3;                         // the mound's height
+          if (depth > 0.02 && H <= depth * 1.05) continue;
+          const k = depth > 0.02 ? (H - depth) / H : 1;
+          d.scale.set(sc * 0.8 * (0.6 + 0.4 * k), sc * 0.7 * k, sc * 0.8 * (0.6 + 0.4 * k));
+          d.position.y += depth * 0.92;
         } else {
-          d.scale.set(1.2 + Math.random() * 0.7,
-                      s.height * (0.5 + g) * (0.7 + Math.random() * 0.6),
-                      1.2 + Math.random() * 0.7);
+          const sy = s.height * (0.5 + g) * (0.7 + Math.random() * 0.6) * lodge;
+          const H = sy * 1.7;                         // the tuft's height
+          if (depth > 0.02 && H <= depth * 1.05) continue;
+          d.scale.set(1.2 + Math.random() * 0.7, depth > 0.02 ? (H - depth) / 1.7 : sy, 1.2 + Math.random() * 0.7);
+          d.position.y += depth * 0.92;
         }
         d.rotation.set((Math.random() - 0.5) * 0.2, Math.random() * 3.14, (Math.random() - 0.5) * 0.2);
         d.updateMatrix();
         pool.mesh.setMatrixAt(n, d.matrix);
         const m = F.moist[i];
         this.color.setHSL(s.hue + m * 0.07, s.sat + m * 0.18, 0.3 + g * 0.15 + Math.random() * 0.05);
+        const dormant = +this.winter.bare || 0;
+        if (dormant > 0) {
+          // dormant: cured straw, and pressed flat under any snow
+          this.straw ||= new THREE.Color();
+          this.straw.setHSL(0.1, 0.22, 0.42 + Math.random() * 0.06);
+          this.color.lerp(this.straw, dormant);
+        }
         pool.mesh.setColorAt(n, this.color);
         n++;
       }
@@ -166,17 +233,23 @@ export class Vegetation {
   }
 
   refreshTrees(isDry, camera) {
+    this.detail?.trees(camera,!!isDry);
     const F = this.F, d = this.dummy, trees = this.P.trees;
-    let nT = 0, nFlat = 0, nRound = 0, nFar = 0;
+    let nT = 0, nFlat = 0, nRound = 0, nFar = 0, nCone = 0, nFarCone = 0, nBare = 0, nFarBare = 0, nBareCone = 0, nFarBareCone = 0;
+    let nPine = 0, nFarPine = 0, nFrame = 0;
+    const W = this.winter;
+    // snow is laid on upward-facing foliage in the shader
+    FOLIAGE.snow.value = Math.min(1, (+W.snow || 0) * 1.6);
     const cx = camera ? camera.position.x : 0, cz = camera ? camera.position.z : 0;
     const nearSq = this.NEAR_TREE * this.NEAR_TREE;
     for (const lod of this.modelLODs.values()) lod.begin();
     for (let k = 0; k < trees.length && nT < this.TREE_MAX; k++) {
       const t = trees[k], s = t.sp;
+      if(this.detail?.near.has(t))continue;
       const h = 1.6 + t.size * s.height;
       const y = F.groundY(t.x, t.z);
       const dx = t.x - cx, dz = t.z - cz;
-      const distSq = dx * dx + dz * dz;
+      const distSq = dx * dx + dz * dz + (camera?(camera.position.y-y-h*.5)**2:0);
       const far = camera && distSq > nearSq;
 
       // a real model takes precedence over the procedural crown
@@ -198,30 +271,78 @@ export class Vegetation {
 
       if (far) {
         // one blob, no trunk, no shadow
-        const crFar = crownRadius(s, t.size) * t.crownVar;
+        // A far crown stands in for the clump around it: a 2 m fir crown is
+        // three pixels at 600 m and a conifer forest would vanish entirely,
+        // which is not what a forest looks like from a hill.
+        const crFar = crownRadius(s, t.size) * t.crownVar * (s.crown === 'cone' ? 1.5 : 1.2);
         // seat the crown on the top of the stem rather than above it, so a
         // trunkless far tree still reads as standing on the ground
         d.position.set(t.x, y + crownCentre(s, t.size) * 0.9, t.z);
         d.rotation.set(0, t.rot, 0);
-        d.scale.set(crFar, crFar * (s.crown === 'flat' ? s.crownDepth * 1.4 : s.crownDepth), crFar);
+        const bareFar = s.deciduous ? (+W.bare || 0) : 0;
+        const k = 1 - 0.15 * bareFar;
+        d.scale.set(crFar * k, crFar * k * (s.crown === 'flat' ? s.crownDepth * 1.4 : s.crownDepth), crFar * k);
         d.updateMatrix();
-        this.crownFar.setMatrixAt(nFar, d.matrix);
-        this.color.setHSL(s.hue + t.tone * 0.045,
-                          clamp(s.sat * 1.75 * (0.62 + t.vigour * 0.5), 0, 0.85),
-                          (0.07 + t.vigour * 0.11) * (0.78 + t.size * 0.5));
-        this.crownFar.setColorAt(nFar++, this.color);
+        const farBare = s.deciduous && (+W.bare || 0) > 0.5;
+        const bareCone = farBare && s.crown === 'cone';
+        const pine = !farBare && s.needles && s.crown !== 'cone';
+        const farMesh = bareCone ? this.crownFarBareCone : farBare ? this.crownFarBare : pine ? this.crownFarPine : s.crown === 'cone' ? this.crownFarCone : this.crownFar;
+        farMesh.setMatrixAt(bareCone ? nFarBareCone : farBare ? nFarBare : pine ? nFarPine : s.crown === 'cone' ? nFarCone : nFar, d.matrix);
+        this.color.setHSL(s.hue + 0.015 + t.tone * 0.045,
+                          clamp(s.sat * 1.45 * (0.62 + t.vigour * 0.5), 0, 0.72),
+                          (0.07 + t.vigour * 0.11) * (0.74 + t.size * 0.45));
+        if (s.crown === 'cone' && !s.deciduous) this.color.multiplyScalar(0.62);
+        // leafless crowns far off are a dark purple-grey haze of twigs, not a pink ball
+        if (bareFar > 0) this.color.lerp(this.farTwig ||= new THREE.Color(0x4f4a4c), 0.9 * bareFar);
+        if (s.needles && !s.deciduous) this.color.multiplyScalar(0.72);
+        if (bareCone) farMesh.setColorAt(nFarBareCone++, this.color);
+        else if (pine) farMesh.setColorAt(nFarPine++, this.color);
+        else if (farBare) farMesh.setColorAt(nFarBare++, this.color);
+        else if (s.crown === 'cone') farMesh.setColorAt(nFarCone++, this.color);
+        else farMesh.setColorAt(nFar++, this.color);
+        // A pine or a birch carries its crown high on a bare stem. Drawn
+        // without it, the far crown hung in the air like a balloon.
+        const lift = crownCentre(s, t.size) * 0.9 - crFar * k * (s.crown === 'flat' ? s.crownDepth * 1.4 : s.crownDepth);
+        if (lift > 1.2 && nT < this.TREE_MAX) {
+          d.position.set(t.x, y - 0.3, t.z);
+          d.rotation.set(t.tilt, t.rot, 0);
+          const tw = trunkWidth(s, t.size);
+          d.scale.set(tw, crownCentre(s, t.size) * 0.9 + 0.3, tw);
+          d.updateMatrix();
+          this.trunks.setMatrixAt(nT++, d.matrix);
+        }
         continue;
       }
 
+      // The trunk stops inside the crown. Drawn to the full tree height, it
+      // poked out through the top of every crown that was scaled down for a
+      // young or thin tree, and a forest read as a field of sticks.
+      const trunkH = Math.min(h, crownCentre(s, t.size) + 0.3);
       d.position.set(t.x, y - 0.3, t.z);
       d.rotation.set(t.tilt, t.rot, 0);
-      d.scale.set(0.45 + t.size * 1.2, h, 0.45 + t.size * 1.2);
+      const tw = trunkWidth(s, t.size);
+      const bareish = s.deciduous && (+W.bare || 0) > 0.5;
+      if (bareish) d.rotation.set(0, t.rot, 0);
+      if (s.crown === 'flat') {
+        // the frame reaches out to the crown's own width
+        const crw = crownRadius(s, t.size) * t.crownVar;
+        d.rotation.set(0, t.rot, 0);
+        d.scale.set(crw, crownCentre(s, t.size) + 0.3, crw);
+        d.updateMatrix();
+        this.frames.setMatrixAt(nFrame++, d.matrix);
+      } else {
+      d.scale.set(tw, trunkH, tw);
       d.updateMatrix();
       this.trunks.setMatrixAt(nT++, d.matrix);
+      }
 
       // reverse-phenology species stand bare through the rains
-      const leafOn = s.reversePhenology ? isDry : true;
-      const leaf = leafOn ? 1 : 0.18;
+      // leaf is 0..1: crowns thin and turn as the season eases in, not at once
+      const dryF = +isDry || 0, bareF = +W.bare || 0;
+      const leafF = s.reversePhenology ? dryF : s.deciduous ? 1 - bareF : 1;
+      // a leafless crown keeps most of its size as twigs; a leafy one is full
+      const bareNow = s.deciduous && leafF < 0.5;
+      const leaf = bareNow ? 0.95 : 0.18 + 0.82 * leafF;
       // 0.4 kept crowns clear of each other, which reads as scattered trees no
       // matter how many there are. Real closed canopy is crowns interlocking.
       const cr = crownRadius(s, t.size) * leaf * t.crownVar;
@@ -236,11 +357,33 @@ export class Vegetation {
       // Foliage authored at sat ~0.28 washed out to pale mint under the pale
       // blue hemisphere light. Real leaf colour is far more saturated and
       // darker than it looks by eye, and it has to out-argue the sky.
+      // saturation held back: at 1.75 broadleaf canopy came out lime
       this.color.setHSL(
-        s.hue + t.tone * 0.045,
-        clamp(s.sat * 1.75 * (0.62 + t.vigour * 0.5) * (0.9 + t.tone * 0.2), 0, 0.85),
-        (0.07 + t.vigour * 0.11) * (0.72 + emergent * 0.55));
-      if (s.crown === 'flat') {
+        s.hue + 0.015 + t.tone * 0.045,
+        clamp(s.sat * 1.45 * (0.62 + t.vigour * 0.5) * (0.9 + t.tone * 0.2), 0, 0.72),
+        (0.07 + t.vigour * 0.11) * (0.68 + emergent * 0.5));
+      // spruce and fir read near-black from any distance; pale cones looked like mint
+      if (s.crown === 'cone' && !s.deciduous) this.color.multiplyScalar(0.62);
+      if (s.deciduous && leafF < 1) this.color.lerp(this.bark, 0.8 * (1 - leafF));
+      if (bareNow) { d.rotation.set(0, t.rot, 0); d.updateMatrix(); }
+      if (bareNow && s.crown === 'cone') {
+        // a bare larch keeps its full height: the spire runs the length of the crown
+        this.color.copy(this.bark).lerp(this.twig ||= new THREE.Color(0x6a6058), 0.6).multiplyScalar(0.85 + t.tone * 0.1);
+        this.crownBareCone.setMatrixAt(nBareCone, d.matrix);
+        this.crownBareCone.setColorAt(nBareCone++, this.color);
+      } else if (bareNow) {
+        this.color.copy(this.bark).lerp(this.twig ||= new THREE.Color(0x6a6058), 0.6).multiplyScalar(0.85 + t.tone * 0.1);
+        this.crownBare.setMatrixAt(nBare, d.matrix);
+        this.crownBare.setColorAt(nBare++, this.color);
+      } else if (s.crown === 'cone') {
+        this.crownCone.setMatrixAt(nCone, d.matrix);
+        this.crownCone.setColorAt(nCone++, this.color);
+      } else if (s.needles) {
+        // pine needles are darker and bluer than broadleaf
+        this.color.multiplyScalar(0.72);
+        this.crownPine.setMatrixAt(nPine, d.matrix);
+        this.crownPine.setColorAt(nPine++, this.color);
+      } else if (s.crown === 'flat') {
         this.crownFlat.setMatrixAt(nFlat, d.matrix);
         this.crownFlat.setColorAt(nFlat++, this.color);
       } else {
@@ -250,9 +393,24 @@ export class Vegetation {
     }
     for (const lod of this.modelLODs.values()) lod.end();
     this.trunks.count = nT;
+    this.frames.count = nFrame;
+    this.frames.instanceMatrix.needsUpdate = true;
     this.crownFlat.count = nFlat;
     this.crownRound.count = nRound;
+    this.crownCone.count = nCone;
     this.crownFar.count = nFar;
+    this.crownFarCone.count = nFarCone;
+    for (const [m, n] of [[this.crownPine, nPine], [this.crownFarPine, nFarPine],
+                          [this.crownBare, nBare], [this.crownFarBare, nFarBare],
+                          [this.crownBareCone, nBareCone], [this.crownFarBareCone, nFarBareCone]]) {
+      m.count = n;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+    this.crownFarCone.instanceMatrix.needsUpdate = true;
+    if (this.crownFarCone.instanceColor) this.crownFarCone.instanceColor.needsUpdate = true;
+    this.crownCone.instanceMatrix.needsUpdate = true;
+    if (this.crownCone.instanceColor) this.crownCone.instanceColor.needsUpdate = true;
     this.trunks.instanceMatrix.needsUpdate = true;
     this.crownFlat.instanceMatrix.needsUpdate = true;
     this.crownRound.instanceMatrix.needsUpdate = true;

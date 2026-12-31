@@ -81,6 +81,14 @@ export function scaledObjectives(site) {
       impact: 'A canopy that persists and seeds itself once support ends',
       basis: `55% of this site's carrying capacity (~${trees} stems)`,
     },
+    {
+      id: 'consent',
+      label: 'Keep local consent above 50%',
+      test: s => s.consent >= 0.5,
+      progress: s => s.consent / 0.5,
+      impact: 'Work the people here have not agreed to is undone once support ends',
+      basis: 'social licence; the only lever that reaches ground you cannot fence',
+    },
   ];
 }
 
@@ -114,5 +122,7 @@ export function gateTreatments(list, site) {
   }
   // Never leave the player with nothing to do.
   if (!kept.length) kept.push('seed', 'plant');
+  // People use every piece of land, so negotiating is always on the table.
+  if (!kept.includes('agree')) kept.push('agree');
   return { treatments: kept, dropped };
 }

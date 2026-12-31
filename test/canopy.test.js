@@ -18,8 +18,10 @@ test('crown diameter stays within measured proportions of tree height', () => {
     const h = treeHeight(s, 1);
     const ratio = (crownRadius(s, 1) * 2) / h;
     // open-grown flat-topped savanna trees reach about 1.3; forest emergents
-    // are narrower relative to height, around 0.6
-    assert.ok(ratio > 0.5 && ratio < 1.4,
+    // are narrower relative to height, around 0.6; spire conifers (fir,
+    // spruce, larch) carry a crown only 0.15-0.4 of their height across
+    const [lo, hi] = s.crown === 'cone' ? [0.14, 0.45] : [0.5, 1.4];
+    assert.ok(ratio > lo && ratio < hi,
       `${s.id}: crown is ${ratio.toFixed(2)}x its height`);
   }
 });

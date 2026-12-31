@@ -26,6 +26,10 @@ export class Fire {
     this.windSpeed = 0.5;
     this.season = 0;
     this.ignitionsThisYear = 0;
+    // A paid fire watch for the year: patrols put out most starts before
+    // they spread, and keep people from burning in the driest weeks. Set by
+    // a decision at the start of a year and cleared at its end.
+    this.watch = 0;
   }
 
   // Cured fuel: standing dead grass carries fire, green growth does not.
@@ -55,15 +59,20 @@ export class Fire {
     const F = this.F, P = this.P, N = F.N;
     this.ctx = ctx;
     this.updateFuel(yearFrac, ctx);
+    // Nothing burns under snow or in frozen ground: a winter front goes out.
+    if (ctx.frozen) {
+      if (this.active) { this.burning.fill(0); this.active = 0; }
+      return;
+    }
 
     // wind wanders; harmattan blows hard and dry
-    this.windDir += (Math.random() - 0.5) * dt * 0.4;
+    this.windDir += (this.F.random() - 0.5) * dt * 0.4;
     this.windSpeed = clamp(0.35 + (ctx.harmattan ? 0.5 : 0) + Math.sin(dt * 0.3) * 0.1, 0, 1);
 
     // lightning and cooking fires: a real ignition rate, not an event
-    const risk = (ctx.isDry ? 1 : 0.12) * (0.4 + drought);
-    if (Math.random() < yearFrac * risk * 1.6) {
-      const i = (Math.random() * N * N) | 0;
+    const risk = (ctx.isDry ? 1 : 0.12) * (0.4 + drought) * (1 - 0.6 * this.watch);
+    if (this.F.random() < yearFrac * risk * 1.6) {
+      const i = (this.F.random() * N * N) | 0;
       if (this.ignite(i)) this.ignitionsThisYear++;
     }
 
@@ -88,7 +97,7 @@ export class Fire {
         const rate = this.fuel[j] * dryness *
                      (1 + Math.max(0, slopeUp) * 3.2) *          // fire runs uphill
                      (1 + Math.max(0, align) * this.windSpeed * 3.4);
-        if (Math.random() < rate * dt * 2.4) next.push(j);
+        if (this.F.random() < rate * dt * 2.4) next.push(j);
       }
 
       this.burning[i] -= dt * (1.6 + this.fuel[i]);
@@ -122,7 +131,7 @@ export class Fire {
       const t = P.trees[k];
       if (F.idx(Math.round(F.colAt(t.x)), Math.round(F.rowAt(t.z))) !== i) continue;
       const survival = clamp(t.size * 1.6 + (t.sp.fire === 'resprout' ? 0.5 : 0) - intensity * 0.8, 0, 1);
-      if (Math.random() > survival) {
+      if (this.F.random() > survival) {
         if (t.sp.fire === 'resprout') { t.size *= 0.4; t.vigour *= 0.6; }
         else P.trees.splice(k, 1);
       }

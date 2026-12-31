@@ -25,7 +25,8 @@ export function crownRadius(species, size) {
 // near the top of the stem; a rounded one sits lower and envelops it.
 export function crownCentre(species, size) {
   const h = treeHeight(species, size);
-  return h * (species.crown === 'flat' ? 0.72 : 0.70);
+  // a spire conifer carries its crown from a quarter of the way up to the tip
+  return h * (species.crown === 'flat' ? 0.72 : species.crown === 'cone' ? 0.58 : 0.70);
 }
 
 // Vertical half-thickness of the crown, used to check it does not float

@@ -40,40 +40,74 @@ export function shortfall(cost, pools) {
 //  `desc` is the outcome you're buying.
 // ════════════════════════════════════════════════════════════════════════════
 export const TREATMENTS = {
-  seed:  { name: 'Broadcast seed', sub: 'Grass & shrub seed mix', cost: { funds: 45,  seed: 8,  water: 0,  labour: 2 },
+  seed:  { name: 'Broadcast seed', short: 'Sow seed', sub: 'Grass & shrub seed mix', cost: { funds: 45,  seed: 8,  water: 0,  labour: 2 },
            rule: 'Needs open ground: refuses where crust is sealed.',
            desc: 'Fills the seed bank. Germinates only once the rains come.' },
-  plant: { name: 'Tree planting', sub: 'Nursery stock, species by site', cost: { funds: 195, seed: 12, water: 6,  labour: 5 },
+  plant: { name: 'Tree planting', short: 'Plant trees', sub: 'Nursery stock, species by site', cost: { funds: 195, seed: 12, water: 6,  labour: 5 },
            rule: 'Refuses on ground too dry to keep a seedling alive — no exceptions for species chosen by hand.',
            desc: 'Puts a live seedling in the ground now. Years to visible canopy.' },
-  bund:  { name: 'Stone bund', sub: 'Contour earthwork', cost: { funds: 130, seed: 0,  water: 0,  labour: 9 },
+  bund:  { name: 'Stone bund', short: 'Stone bund', sub: 'Contour earthwork', cost: { funds: 130, seed: 0,  water: 0,  labour: 9 },
            rule: 'Needs real slope: does almost nothing on level ground.',
            desc: 'Ponds runoff on the contour and forces it to infiltrate instead of running off.' },
-  rip:   { name: 'Rip the crust', sub: 'Mechanical crust-break', cost: { funds: 90,  seed: 0,  water: 0,  labour: 7 },
+  rip:   { name: 'Rip the crust', short: 'Rip crust', sub: 'Mechanical crust-break', cost: { funds: 90,  seed: 0,  water: 0,  labour: 7 },
            rule: 'The only treatment that can pull a Sealed site back into recovery.',
            desc: 'Cuts sealing by three quarters. Opens a window of a few seasons before it can reseal.' },
-  fence: { name: 'Exclosure', sub: 'Livestock barrier', cost: { funds: 75,  seed: 0,  water: 0,  labour: 4 },
+  fence: { name: 'Exclosure', short: 'Exclosure', sub: 'Livestock barrier', cost: { funds: 75,  seed: 0,  water: 0,  labour: 4 },
            rule: 'Does not remove grazing pressure — it moves it onto unfenced ground nearby.',
            desc: 'Stock cannot enter. Costs social consent the longer it stands.' },
-  burn:  { name: 'Prescribed burn', sub: 'Controlled ignition', cost: { funds: 25,  seed: 0,  water: 0,  labour: 3 },
+  burn:  { name: 'Prescribed burn', short: 'Burn', sub: 'Controlled ignition', cost: { funds: 25,  seed: 0,  water: 0,  labour: 3 },
            rule: 'Runs on the same fuel/wind/slope physics as a wildfire — it can escape your perimeter.',
            desc: 'Clears cured fuel and resets the herb layer. Kills fire-sensitive seedlings in its path.' },
-  pond:  { name: 'Retention pond', sub: 'Excavated basin', cost: { funds: 260, seed: 0,  water: 0,  labour: 12 },
+  pond:  { name: 'Retention pond', short: 'Pond', sub: 'Excavated basin', cost: { funds: 260, seed: 0,  water: 0,  labour: 12 },
            rule: 'Starts completely empty — it only fills once rain actually falls on it.',
            desc: 'Holds storm flow into the dry season once it has filled.' },
-  propagule: { name: 'Propagule planting', sub: 'Mangrove seedling', cost: { funds: 120, seed: 14, water: 0,  labour: 6 },
+  propagule: { name: 'Propagule planting', short: 'Propagules', sub: 'Mangrove seedling', cost: { funds: 120, seed: 14, water: 0,  labour: 6 },
            rule: 'Refuses outside the salinity and tidal band the chosen species can tolerate.',
            desc: 'Pushes live mangrove propagules into the mud at the right tidal height.' },
-  clear: { name: 'Clear invasive', sub: 'Nypa / fern removal', cost: { funds: 150, seed: 0,  water: 0,  labour: 10 },
+  clear: { name: 'Clear invasive', short: 'Clear invasive', sub: 'Nypa / fern removal', cost: { funds: 150, seed: 0,  water: 0,  labour: 10 },
            rule: 'Leaves bare, open ground behind it — reseed quickly or the invader retakes it.',
            desc: 'Cuts standing invasive cover and knocks back its seed bank on the spot.' },
-  weed:  { name: 'Weed the gap', sub: 'Siam weed / elephant grass', cost: { funds: 110, seed: 0,  water: 0,  labour: 8 },
+  weed:  { name: 'Weed the gap', short: 'Weed gap', sub: 'Siam weed / elephant grass', cost: { funds: 110, seed: 0,  water: 0,  labour: 8 },
            rule: 'Buys light for seedlings, not survival — plant into the gap while it lasts.',
            desc: 'Slashes fast-growing weed cover so canopy species can actually establish.' },
-  channel: { name: 'Reopen creek', sub: 'Blocked channel dredge', cost: { funds: 300, seed: 0,  water: 0,  labour: 14 },
+  channel: { name: 'Reopen creek', short: 'Reopen creek', sub: 'Blocked channel dredge', cost: { funds: 300, seed: 0,  water: 0,  labour: 14 },
            rule: 'Recomputes the whole drainage network — effects can show up upstream too.',
            desc: 'Lets the tide reach ground it has been cut off from.' },
-  firebreak: { name: 'Cut firebreak', sub: 'Fuel-strip line', cost: { funds: 85,  seed: 0,  water: 0,  labour: 6 },
+  // Not an earthwork. The one lever that reaches ground you cannot fence:
+  // agreements with the people using the land lift its pressure site-wide,
+  // and lapse unless renewed. Worth little in a year the range got worse.
+  agree: { name: 'Negotiate an agreement', short: 'Negotiate', sub: 'Meet the people using this land',
+           cost: { funds: 70, seed: 0, water: 0, labour: 8 }, social: true,
+           rule: 'Achieves almost nothing in a year the range got worse: people believe what the land is doing, not what you promise.',
+           desc: 'Lifts land-use pressure across the whole site, including ground you cannot fence. Lapses unless renewed.' },
+  // Farmer-managed natural regeneration — how southern Niger re-greened about
+  // five million hectares from the 1980s on. Not planting: protecting and
+  // pruning living stumps already in the ground, whose old roots grow them
+  // into trees in a few years instead of twenty.
+  fmnr:  { name: 'Protect regrowth', short: 'Protect regrowth', sub: 'Farmer-managed natural regeneration', cost: { funds: 30, seed: 0, water: 0, labour: 7 },
+           rule: 'Only as good as the agreement behind it: farmers protect the stems they have chosen to keep.',
+           desc: 'Releases living stumps and protects standing stems from cutting and browsing. Old roots, fast trees.' },
+  // ── treatments for the Russian sites ──────────────────────────────────────
+  // Spraying a bacterial insecticide (Bt) is how box tree moth and silk moth
+  // outbreaks are actually treated: it kills caterpillars that eat sprayed
+  // foliage, and little else.
+  protect: { name: 'Spray against caterpillars', short: 'Spray Bt', sub: 'Bacillus thuringiensis, biological',
+           cost: { funds: 120, seed: 0, water: 0, labour: 5 },
+           rule: 'Protects host trees inside the perimeter for about two seasons, and nowhere else.',
+           desc: 'Kills feeding caterpillars on the trees you spray. Knocks the outbreak back a little, too.' },
+  lime:  { name: 'Lime and fertilise', short: 'Lime soil', sub: 'Remediation of metal-poisoned soil',
+           cost: { funds: 160, seed: 0, water: 0, labour: 6 },
+           rule: 'Binds the metals in place rather than removing them — and the smelter keeps adding more.',
+           desc: 'Cuts the toxicity roots feel by about two thirds, so seed has something to establish in.' },
+  rewet: { name: 'Block the ditches', short: 'Rewet peat', sub: 'Peat dams across drainage channels',
+           cost: { funds: 140, seed: 0, water: 0, labour: 9 },
+           rule: 'Permanent. The water table comes up to the surface and stays there, summer included.',
+           desc: 'Wet peat does not burn, stops oxidising, and starts growing moss again.' },
+  herd:  { name: 'Release a herd', short: 'Herd', sub: 'Horses, bison and musk oxen, kept dense',
+           cost: { funds: 220, seed: 0, water: 0, labour: 6 },
+           rule: 'Only works at high density: the herd is kept inside the block you draw.',
+           desc: 'Hooves pack the snow and break the shrubs; dung feeds grass. Packed snow lets the frost in.' },
+  firebreak: { name: 'Cut firebreak', short: 'Firebreak', sub: 'Fuel-strip line', cost: { funds: 85,  seed: 0,  water: 0,  labour: 6 },
            rule: 'A line has no width to speak of — it stops a front, not a whole fire.',
            desc: 'Strips fuel to bare ground along the line. Fire arriving here loses its momentum.' },
 };
@@ -125,7 +159,7 @@ export function applyTreatment(tool, pts, F, eco, species, chosenId = null) {
   }
   const c0 = Math.floor(F.colAt(minX)), c1 = Math.ceil(F.colAt(maxX));
   const r0 = Math.floor(F.rowAt(minZ)), r1 = Math.ceil(F.rowAt(maxZ));
-  let cells = 0, planted = 0, reshaped = false, refused = 0, excavated = 0;
+  let cells = 0, planted = 0, reshaped = false, refused = 0, excavated = 0, protectedCount = 0;
 
   // collect the cells first, so the zone can be measured before anything changes
   const zoneCells = [];
@@ -147,8 +181,10 @@ export function applyTreatment(tool, pts, F, eco, species, chosenId = null) {
         eco.plants.sow(i, chosenId, 1);
       } else {
         // sow both strategies and let the site decide which one takes
+        // The mix is native: sowing every grass in the pool put the invader
+        // into the ground on the sites where it is the problem.
         for (const s of species) {
-          if (s.form === 'grass') eco.plants.sow(i, s.id, s.lifespan <= 1 ? 0.9 : 0.55);
+          if (s.form === 'grass' && !s.invasive) eco.plants.sow(i, s.id, s.lifespan <= 1 ? 0.9 : 0.55);
         }
       }
     } else if (tool === 'clear' || tool === 'weed') {
@@ -159,6 +195,23 @@ export function applyTreatment(tool, pts, F, eco, species, chosenId = null) {
         if (!cv) continue;
         cv[i] *= 0.08;
         eco.plants.seed.get(s.id)[i] *= 0.4;
+      }
+    } else if (tool === 'fmnr') {
+      // Living rootstock under the cell, released. How many stumps are looked
+      // after depends on whether the farmers are with you.
+      const keep = 0.3 + 0.7 * (eco.grazing?.consent ?? 1);
+      if (F.random() < 0.05 * keep && eco.plants.trees.length < eco.plants.maxTrees) {
+        let best = null, bestScore = -1;
+        for (const s of species) {
+          if (s.form !== 'tree' || s.invasive) continue;
+          const sc = eco.plants.suitability(s, i, F, F.shade[i]) + s.droughtTol * 0.01;
+          if (sc > bestScore) { bestScore = sc; best = s; }
+        }
+        if (best) {
+          const t = eco.plants.plantTree(best, x + (F.random() - 0.5) * F.CELL,
+                                         z + (F.random() - 0.5) * F.CELL, 0.24);
+          if (t) { t.rootstock = true; t.protected = true; t.vigour = 0.8; planted++; }
+        }
       }
     } else if (tool === 'firebreak') {
       eco.fire.fuel[i] = 0;
@@ -174,19 +227,19 @@ export function applyTreatment(tool, pts, F, eco, species, chosenId = null) {
       // Same minimum bar as 'plant': mangrove propagules pushed into ground
       // outside their tidal/salinity band do not take, and should say so.
       const MIN_PLANTABLE = 0.12;
-      if (Math.random() < 0.55 && eco.plants.trees.length < eco.plants.maxTrees) {
+      if (F.random() < 0.55 && eco.plants.trees.length < eco.plants.maxTrees) {
         let best = chosenId ? species.find(s => s.id === chosenId) : null;
         let bestScore = best ? eco.plants.suitability(best, i, F, F.shade[i]) : -1;
         if (!chosenId) {
           for (const s of species) {
-            if (s.form !== 'tree') continue;
+            if (s.form !== 'tree' || s.invasive) continue;   // nursery stock is native
             const sc = eco.plants.suitability(s, i, F, F.shade[i]);
             if (sc > bestScore) { bestScore = sc; best = s; }
           }
         }
         if (best && bestScore >= MIN_PLANTABLE) {
-          eco.plants.plantTree(best, x + (Math.random() - 0.5) * F.CELL,
-                               z + (Math.random() - 0.5) * F.CELL, 0.03);
+          eco.plants.plantTree(best, x + (F.random() - 0.5) * F.CELL,
+                               z + (F.random() - 0.5) * F.CELL, 0.03);
           planted++;
         } else {
           refused++;
@@ -195,12 +248,24 @@ export function applyTreatment(tool, pts, F, eco, species, chosenId = null) {
     } else if (tool === 'burn') {
       // one ignition per few cells; the spread model takes it from there.
       // ignite() refuses on ground with too little cured fuel to carry a front.
-      if (Math.random() < 0.08) eco.fire.ignite(i);
+      if (F.random() < 0.08) eco.fire.ignite(i);
     } else if (tool === 'rip') {
       eco.plants.ripSurface(i);
       F.soil[i] = Math.min(F.soil[i] + 0.02, 1.8);
     } else if (tool === 'fence') {
       F.fenced[i] = 1;
+    } else if (tool === 'protect') {
+      F.guard[i] = 1;
+    } else if (tool === 'lime') {
+      F.salt[i] *= 0.35;
+      eco.plants.nitrogen[i] = Math.min(1, eco.plants.nitrogen[i] + 0.2);
+      eco.plants.crust[i] = Math.max(0, eco.plants.crust[i] - 0.3);
+    } else if (tool === 'rewet') {
+      F.rewet[i] = 1;
+      eco.anyRewet = true;
+    } else if (tool === 'herd') {
+      F.park[i] = 1;
+      eco.herdShare = 1;
     } else if (tool === 'bund') {
       // ridges laid along the contour: dig slightly above, heap below
       // A bund is a metre-high stone ridge with a borrow trench above it. At
@@ -224,19 +289,19 @@ export function applyTreatment(tool, pts, F, eco, species, chosenId = null) {
       // species, and the treatment refuses rather than planting something
       // doomed to sit there dying with no visible outcome.
       const MIN_PLANTABLE = 0.12;
-      if (F.soil[i] > 0.04 && Math.random() < 0.3 && eco.plants.trees.length < eco.plants.maxTrees) {
+      if (F.soil[i] > 0.04 && F.random() < 0.3 && eco.plants.trees.length < eco.plants.maxTrees) {
         let best = chosenId ? species.find(s => s.id === chosenId) : null;
         let bestScore = best ? eco.plants.suitability(best, i, F, F.shade[i]) : -1;
         if (!chosenId) {
           for (const s of species) {
-            if (s.form !== 'tree') continue;
+            if (s.form !== 'tree' || s.invasive) continue;   // nursery stock is native
             const sc = eco.plants.suitability(s, i, F, F.shade[i]);
             if (sc > bestScore) { bestScore = sc; best = s; }
           }
         }
         if (best && bestScore >= MIN_PLANTABLE) {
-          eco.plants.plantTree(best, x + (Math.random() - 0.5) * F.CELL,
-                               z + (Math.random() - 0.5) * F.CELL, 0.045);
+          eco.plants.plantTree(best, x + (F.random() - 0.5) * F.CELL,
+                               z + (F.random() - 0.5) * F.CELL, 0.045);
           planted++;
         } else {
           refused++;
@@ -244,10 +309,21 @@ export function applyTreatment(tool, pts, F, eco, species, chosenId = null) {
       }
     }
   }
+  if (tool === 'fmnr') {
+    for (const t of eco.plants.trees) {
+      if (t.protected || !pointInPolygon(t.x, t.z, pts)) continue;
+      t.protected = true; protectedCount++;
+      if (t.size < 0.24) { t.size = 0.24; t.rootstock = true; }
+    }
+  }
+  // a sprayed block takes a share of the whole outbreak with it
+  if (tool === 'protect' && eco.pressure && eco.pressure.pestM > 0)
+    eco.pressure.pestM *= 1 - Math.min(0.5, cells / (F.N * F.N) * 2);
   if (reshaped) F.computeFlow();
   eco.plants.recomputeTotals();
 
   const after = sampleZone(zoneCells, F, eco);
+  const share = arr => zoneCells.reduce((a, i) => a + (arr[i] > 0.5 ? 1 : 0), 0) / Math.max(1, zoneCells.length);
   const pct = v => `${Math.round(v * 100)}%`;
   const changes = [];
   if (Math.abs(after.crust - before.crust) > 0.02)
@@ -262,8 +338,16 @@ export function applyTreatment(tool, pts, F, eco, species, chosenId = null) {
     changes.push(`cover ${pct(before.cover)} → ${pct(after.cover)}`);
   if (before.fuel - after.fuel > 0.02)
     changes.push(`fuel ${pct(before.fuel)} → ${pct(after.fuel)}`);
-  if (after.trees !== before.trees)
+  if (tool === 'fmnr') {
+    const d = after.trees - before.trees;
+    if (d > 0) changes.push(`${d} living stump${d === 1 ? '' : 's'} released to grow`);
+    if (protectedCount) changes.push(`${protectedCount} standing stem${protectedCount === 1 ? '' : 's'} now protected`);
+  } else if (after.trees !== before.trees)
     changes.push(`${after.trees - before.trees} seedlings in the ground`);
+  if (tool === 'protect') changes.push(`${Math.round(share(F.guard) * 100)}% of the block sprayed — host trees here are spared for about two seasons`);
+  if (tool === 'rewet') changes.push(`ditches blocked across ${Math.round(share(F.rewet) * 100)}% of the block — the water table rises from now on`);
+  if (tool === 'herd') changes.push(`herd released over ${Math.round(share(F.park) * 100)}% of the block`);
+  if (tool === 'lime') changes.push(`metal toxicity cut to about a third across the block`);
   if (refused > 0)
     changes.push(`<span style="color:var(--rust)">${refused} site${refused === 1 ? '' : 's'} too dry — refused, not wasted</span>`);
   if (excavated > 5)
@@ -348,7 +432,36 @@ export function prognosis(tool, s, eco) {
     if (s.cover < 0.05) return { level: 'warn', text: 'Little standing vegetation to clear.' };
     return { level: 'ok', text: 'Opens the ground. Reseed quickly or the invader takes it back.' };
   }
-  if (tool === 'pond' || tool === 'channel') {
+  if (tool === 'fmnr') {
+    const c = eco.grazing?.consent ?? 1;
+    if (c < 0.4) return { level: 'warn', text: `Consent is at ${pct(c)}. Farmers protect the stems they have chosen to keep — negotiate first, or most of this will be cut again.` };
+    return { level: 'ok', text: 'Releases living stumps that already have decades of root. Expect real trees in a few years, not twenty.' };
+  }
+  if (tool === 'agree') {
+    return { level: 'ok', text: 'Applies to the whole site, not this block. Worth little in a year when the range is visibly worse.' };
+  }
+  if (tool === 'protect') {
+    const M = eco.pressure?.pestM ?? 0;
+    if (M < 0.05) return { level: 'warn', text: 'There is hardly any outbreak right now. Spraying lasts two seasons — time it for when numbers climb.' };
+    return { level: 'ok', text: `Outbreak at ${pct(M)}. Host trees inside the line are spared while the spray lasts.` };
+  }
+  if (tool === 'lime') {
+    if (s.salt < 0.15) return { level: 'warn', text: `Toxicity is only ${pct(s.salt)} here. Lime the ground nearer the smelter.` };
+    return { level: 'ok', text: `Toxicity ${pct(s.salt)} → about ${pct(s.salt * 0.35)}. Sow straight after, or it stays bare.` };
+  }
+  if (tool === 'rewet') {
+    if (s.moist > 0.7) return { level: 'warn', text: 'Already wet. Block the ditches where the peat is driest.' };
+    return { level: 'ok', text: `Rooting zone at ${pct(s.moist)}. Damming lifts it to the surface for good.` };
+  }
+  if (tool === 'herd') {
+    return { level: 'ok', text: 'The herd stays on this block. Expect shrubs to fall back and grass to spread within a few summers.' };
+  }
+  if (tool === 'firebreak') {
+    if ((s.fuel ?? 0) < 0.1) return { level: 'warn', text: 'Little fuel here to strip. Put breaks across the grass, where a front would run.' };
+    return { level: 'ok', text: 'Strips fuel to bare ground. Stops a front, not a whole fire.' };
+  }
+  if (tool === 'channel') return {level:'ok',text:'Trace a connected route to tidal water. Lowering isolated ground alone may leave a pool.'};
+  if (tool === 'pond') {
     if (s.slope > 0.12) return { level: 'warn', text: 'Steep ground: a basin here will silt up quickly.' };
     return { level: 'ok', text: 'Digs a basin. It starts EMPTY — fills only once it rains, then drains ' +
              'over weeks by seepage and evaporation. Nothing appears until the next storm.' };
